@@ -1,0 +1,21 @@
+.projects-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.projects-heading .btn { flex: none; }
+.project-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
+.project-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-surface); }
+.project-card.is-open { border-color: var(--ui-blue); }
+.project-card-head { display: flex; align-items: center; gap: 10px; }
+.project-card h3 { margin: 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+html[data-theme] .app-main .project-card h3 a { font-size: inherit; font-weight: inherit; text-decoration: none; }
+html[data-theme] .app-main .project-card h3 a:is(:hover, :focus-visible) { text-decoration: underline; }
+.project-card p { margin: 0; color: var(--ui-muted); overflow-wrap: anywhere; }
+.project-badge { flex: none; padding: 2px 10px; border-radius: 999px; font-size: .75rem; font-weight: 600; color: var(--ui-blue); background: color-mix(in srgb, var(--ui-blue) 12%, transparent); }
+.project-card dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
+.project-card dt { font-size: .75rem; font-weight: 500; color: var(--ui-muted); }
+.project-card dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.project-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--ui-line); }
+.project-dialog { width: min(460px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--ui-line); border-radius: 14px; background: var(--ui-surface); color: var(--ui-ink); }
+.project-dialog::backdrop { background: #0006; }
+.project-dialog h2 { font-size: 1.2rem; }
+.project-dialog label { margin-top: 12px; }
+.project-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+@media (max-width: 600px) { .projects-heading { flex-direction: column; gap: 8px; } }

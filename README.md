@@ -1,22 +1,23 @@
 # A11yResearch: Web Accessibility Research Platform
 
-![Navigation through an evaluation report, from the measurement matrix to accessibility charts](docs/site/assets/readme/evaluation-report.gif)
+![Evaluation report with the measurements of each page](docs/site/assets/readme/evaluation-report.png)
 
-A11yResearch [1.0.0](VERSION) helps researchers acquire and evaluate collections of web pages, remediate accessibility barriers with explicit AI controls, and compare original and repaired pages while retaining reproducible evidence.
+A11yResearch [1.1.0](VERSION) helps researchers acquire and evaluate collections of web pages, remediate accessibility barriers with explicit AI controls, and compare original and repaired pages while keeping reproducible evidence.
 
-[Complete documentation](https://gverafei.github.io/web-accessibility-research-platform/) · [Installation](https://gverafei.github.io/web-accessibility-research-platform/getting-started/installation/) · [Researcher guide](https://gverafei.github.io/web-accessibility-research-platform/guide/acquisition/) · [Technical architecture](https://gverafei.github.io/web-accessibility-research-platform/technical/architecture/)
-
+[Complete documentation](https://gverafei.github.io/web-accessibility-research-platform/) · [Installation](https://gverafei.github.io/web-accessibility-research-platform/getting-started/installation/) · [Researcher guide](https://gverafei.github.io/web-accessibility-research-platform/guide/acquisition/) · [Technical architecture](https://gverafei.github.io/web-accessibility-research-platform/technical/architecture/) · [Changes](CHANGELOG.md)
 
 ## Features
 
-- Public-URL acquisition, seeded Tranco sampling and local HTML datasets.
-- Axe and Lighthouse evaluation, optional WAVE, screenshots and retained HTML/raw reports.
-- Agentic remediation with five explicit intervention levels, adaptive RAG-ACT retrieval, shared configurable per-run limits, bounded refinement and rollback.
-- A researcher-managed model catalogue shared by the web interface and browser extension, with frozen choices and no silent model/provider substitution.
-- Iteration traces, activity logs, paired comparisons and recorded usage/charges.
-- Portable `.warp` evaluation and terminal-remediation exchange, including frozen evidence and histories without new model/evaluator calls; evaluation composition without unnecessary reevaluation.
+- **Acquisition** of public URLs and seeded Tranco samples. Each page is saved as a frozen copy that can be reproduced without the live site.
+- **Evaluation** with Axe, IBM Equal Access and Lighthouse, for a chosen WCAG version, level and screen size.
+- **Interface verification** (optional): a decision model compares screenshots to detect incomplete copies and repairs that damage a page.
+- **Remediation** with six intervention policies (P0–P5), from one instruction to guided selection, with budget, time and candidate limits.
+- **Projects** that keep separate studies apart in one installation.
+- **Reports and comparisons** with CSV and JSON downloads, recorded model calls and costs.
+- **Exchange** of evaluations and remediation runs as portable `.warp` packages. Importing calls no model or evaluator.
+- **Browser extension** for Chrome and Edge, and an interface in English and Spanish.
 
-Acquisition and ordinary Axe/Lighthouse evaluation do **not** use an LLM. Cloud remediation/categorization and WAVE are optional separately configured services that may incur charges.
+Acquiring and measuring pages does not use a language model. Interface verification and remediation call the models that you configure and may incur charges.
 
 ## Quick start
 
@@ -26,93 +27,66 @@ Requirements: Git, Docker with Compose, and a browser.
 git clone https://github.com/gverafei/web-accessibility-research-platform.git
 cd web-accessibility-research-platform
 cp .env.example .env
-# Edit .env: set private secrets/passwords before starting.
+# Edit .env: set private secrets and passwords before starting.
 docker compose up -d --build
 ```
 
-Open **http://localhost** and create a small evaluation under **New acquisition**. Start without WAVE or cloud calls, inspect the results, then configure a model if you want remediation.
+Open **http://localhost** and choose **New acquisition**. To try it without a model, turn off **Verify each acquisition**. To remediate pages, add an API key in **Configuration**, review **Models** and prepare the examples in **RAG-ACT**. See the [installation guide](https://gverafei.github.io/web-accessibility-research-platform/getting-started/installation/).
 
-The single `docker-compose.yml` builds web, worker, evaluator and dataset-server from the checked-out source; it does not use prebuilt A11yResearch images from Docker Hub. MySQL and Qdrant use their official images. Read the [installation guide](https://gverafei.github.io/web-accessibility-research-platform/getting-started/installation/) for ports, first-start diagnostics and safe shutdown.
+> The application has no user accounts and is meant for local research use. Do not expose it directly to the Internet. Keep `.env`, provider keys and captured pages private.
 
-> Local research deployment: the supplied application has no production multi-user authentication boundary. Restrict host/network access and do not expose it directly to the public Internet. Keep `.env`, provider keys and research captures private.
+## Versions
+
+| Version | Get it | Use it for |
+| --- | --- | --- |
+| 1.1.0 | `main` or tag `v1.1.0` | New work |
+| 1.0.0 | tag `v1.0.0` | The version described in the SoftwareX article, including WAVE and local HTML datasets |
+
+Version 1.1.0 uses its own database and does not convert the one of 1.0.0. To keep earlier work, export it from 1.0.0 as `.warp` and import it in 1.1.0. Install each version in its own folder.
 
 ## Services
 
 | Service | Responsibility |
 | --- | --- |
 | Web · Flask | Interface, reports, configuration and exchange |
-| Worker · Python | Persistent acquisition, remediation, category jobs and explicit RAG-ACT maintenance |
-| Evaluator · Node/Chromium | Browser capture, Axe, Lighthouse and optional WAVE |
-| Dataset server | Internal serving of stored HTML and candidates |
-| MySQL | Records, settings, provenance and comparisons |
-| Qdrant | Optional local ACT retrieval |
+| Worker · Python | Acquisition, verification and remediation jobs |
+| Evaluator · Node/Chromium | Capture, frozen replay, Axe, IBM Equal Access and Lighthouse |
+| Dataset server | Internal serving of stored HTML |
+| MySQL | Records, settings and provenance |
+| Qdrant | Retrieval of ACT examples |
 
-Ollama is optional and configured externally. MySQL/Qdrant use named volumes; mounted `results/`, `data/` and `datasets/` contain other persistent evidence. Back up both records and artifacts. Do not delete volumes to repair a service error.
+MySQL and Qdrant use named volumes; `results/`, `data/` and `datasets/` hold the other evidence. Back up both.
 
 ## Browser extension
 
-Load `browser_extension/` as an unpacked extension in a compatible Chromium browser. The documented prototype targets Chrome/Edge and expects A11yResearch at localhost. It submits the active tab's URL, not its cookies/session/live DOM. See the [extension guide](https://gverafei.github.io/web-accessibility-research-platform/guide/extension/) for controls, permissions and capture scope.
+Load `browser_extension/` as an unpacked extension in Chrome or Edge. It sends the address of the active tab to A11yResearch at `http://localhost`, not its cookies or session. For another address, build a copy with `scripts/build_extension.sh`. See the [extension guide](https://gverafei.github.io/web-accessibility-research-platform/guide/extension/).
 
 ## SoftwareX illustrative examples
 
-The [SoftwareX example collection](examples/softwarex/) provides seven portable `.warp` packages: the 900-page evaluation, 125 remediation runs, a browser-initiated evaluation/remediation, and the two five-page evaluations and their ten-page composition.
-
-Download the packages from the [versioned example Release](https://github.com/gverafei/web-accessibility-research-platform/releases/tag/softwarex-examples-v1); they are not included in the source checkout. The example folder contains restoration instructions, provenance, checksums and an offline verifier. Restore them through **Import** without new model or evaluator calls.
+The [example collection](examples/softwarex/) provides seven `.warp` packages from the article, among them the 900-page evaluation and the 125 remediation runs. Download them from the [example Release](https://github.com/gverafei/web-accessibility-research-platform/releases/tag/softwarex-examples-v1) and open them with **Import**.
 
 ## Interface at a glance
 
-The dashboard provides an overview of evaluations, remediations, costs, and recent work.
+![Dashboard with summary metrics and recent work](docs/site/assets/readme/dashboard.png)
 
-![A11yResearch dashboard with research workflow, summary metrics, and recent work](docs/site/assets/readme/dashboard.png)
+![Model and policy selection on the New remediation screen](docs/site/assets/readme/model-selection.png)
 
+![List of remediation runs with progress, results and cost](docs/site/assets/readme/remediation-runs.png)
 
-The model catalogue in Configuration lets researchers add and configure a model.
+![Remediation report with measurements before and after](docs/site/assets/readme/remediation-report.png)
 
-![Adding a model in the Configuration model catalogue](docs/site/assets/readme/model-catalogue.gif)
+![Model catalogue](docs/site/assets/readme/model-catalogue.png)
 
-Researchers choose a model and reasoning tier before starting a remediation run.
+## Development
 
-![Model strategy selection on the New remediation screen](docs/site/assets/readme/model-selection.png)
-
-Remediation runs can be reviewed in a list that shows progress, measured results, model choices, and cost.
-
-![Remediation runs list with progress and result summaries](docs/site/assets/readme/remediation-runs.png)
-
-The remediation report connects before-and-after measurements with preservation and iteration evidence.
-
-![Remediation report with before-and-after accessibility measurements and content retention](docs/site/assets/readme/remediation-report.png)
-
-## Development and verification
-
-```bash
-python -m pip install -r web/requirements.txt
-pybabel compile -d web/app/translations
-python -m unittest discover -s web/tests -q
-git diff --check
-```
-
-Use the [development guide](https://gverafei.github.io/web-accessibility-research-platform/development/) for the Docker test environment, evaluator/extension tests and research-control contracts.
-
-## Documentation source
-
-The full site is authored in `docs/site/`, configured in `mkdocs.yml`, and deployed to GitHub Pages by `.github/workflows/documentation.yml`.
-
-```bash
-python -m pip install -r requirements-docs.txt
-python docs/tools/check_examples.py
-mkdocs build --strict
-python docs/tools/check_site.py
-mkdocs serve --dev-addr 127.0.0.1:8001
-```
-
-Only documentation becomes a Pages artifact; the site does not run A11yResearch or publish the database/captured pages.
-
-## License
-
-[MIT](LICENSE) License.
-
-Third-party HTML, images and screenshots captured by the software remain subject to their original copyright and licensing terms. The MIT software license does not authorize their redistribution.
+The [development guide](https://gverafei.github.io/web-accessibility-research-platform/development/) explains the offline tests of the web application, the evaluator and the extension. The documentation is in `docs/site/`.
 
 ## Citation
 
-Cite the repository and the exact release/commit used until a publication/archive citation is available. See [citation and provenance guidance](https://gverafei.github.io/web-accessibility-research-platform/reference/citation/).
+G. Vera-Amaro, J.R. Rojano-Cáceres, F. Juárez-Pérez, A11yResearch: A reproducible platform for web accessibility evaluation and remediation with AI agents, SoftwareX 37 (2027) 103340. <https://doi.org/10.1016/j.softx.2026.103340>
+
+State the version that you used.
+
+## License
+
+[MIT](LICENSE). Third-party HTML, images and screenshots captured by the software keep their original rights.

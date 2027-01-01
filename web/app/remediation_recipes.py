@@ -2,7 +2,7 @@
 from decimal import Decimal, InvalidOperation
 
 COMMON_CONDITIONS = {
-    "iterations": 3, "lighthouse": 94, "axe": 3, "aim": 9,
+    "iterations": 3, "lighthouse": 90, "axe": 5,
     "rag_top_k": 4, "review": "automated",
     "cost": 0.25, "seconds": 360,
 }

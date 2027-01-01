@@ -2,10 +2,17 @@ import unittest
 from unittest.mock import patch, Mock
 from remediation_approaches import APPROACHES, approach_for, constrain_plan
 from remediation_planner import component_candidates, validate_component_plan, reconstruction_tasks
-from remediation_extraction import extraction_quality, markdown_representation
+from remediation_extraction import extraction_quality, markdown_representation, markdown_quality
 
 
 class ApproachTests(unittest.TestCase):
+    def test_markdown_preserves_words_at_adjacent_inline_element_boundaries(self):
+        source='<p>First<span>second</span>third</p><div><span>10</span><span>minutes</span></div>'
+        view=markdown_representation(source,'https://example.org/','local')
+        self.assertEqual(markdown_quality(source,view['markdown'],'https://example.org/')['text_vocabulary_retained_percent'],100)
+        self.assertIn('First second third',view['markdown'])
+        self.assertIn('10 minutes',view['markdown'])
+
     def test_five_distinct_engines(self):
         self.assertEqual([approach_for(p).step for p in (15,35,55,75,90)],[1,2,3,4,5])
         self.assertEqual(len({item.engine for item in APPROACHES}),5)
@@ -41,13 +48,19 @@ class ApproachTests(unittest.TestCase):
         plan={'operations':[{'action':'replace_element','selector':'section','html':'<section>One</section>'}]}
         self.assertFalse(constrain_plan('<section>One two three four five six</section>',plan,APPROACHES[2])[0]['operations'])
 
-    def test_planner_cannot_omit_components(self):
+    def test_planner_omissions_preserve_source_without_granting_edits(self):
         candidates=component_candidates('<body><nav id=n>Home</nav><section>Article</section><footer>Contact</footer></body>')
         proposal={'components':[{'id':item['id'],'area':'main','intervention':'preserve','depends_on':[]} for item in candidates]}
         self.assertEqual(len(validate_component_plan(proposal,candidates)),3)
         self.assertEqual(candidates[0]['selector'],'[id="n"]')
         proposal['components'].pop()
-        with self.assertRaisesRegex(ValueError,'exactly once'): validate_component_plan(proposal,candidates)
+        recovered=validate_component_plan(proposal,candidates)
+        self.assertEqual(recovered[-1]['source'],candidates[-1]['source'])
+        self.assertEqual(recovered[-1]['intervention'],'preserve')
+        self.assertEqual(recovered[-1]['depends_on'],[])
+        self.assertEqual(recovered[-1]['area'],'footer')
+        with self.assertRaisesRegex(ValueError,'exactly once'):
+            validate_component_plan({'components':[proposal['components'][0]]*2},candidates)
 
     def test_malformed_planner_fields_raise_domain_errors_not_type_errors(self):
         candidates=component_candidates('<body><p>Hello</p></body>')

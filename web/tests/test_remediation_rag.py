@@ -10,6 +10,13 @@ from remediation_rag import VECTOR_SIZE, embed, prompt_context, retrieval_query,
 
 
 class RemediationRagTests(unittest.TestCase):
+    def test_lighthouse_query_uses_only_known_rule_correspondences(self):
+        query=retrieval_query([],lighthouse_evidence=[{'audit':'image-alt','title':'Image alternatives'},
+                                                   {'audit':'unrecognized-audit','title':'Unknown'}])
+        self.assertIn('AXE_RULES=image-alt ',query)
+        self.assertIn('LIGHTHOUSE=',query)
+        self.assertNotIn('AXE_RULES=unrecognized-audit',query)
+
     def test_local_embedding_is_stable_and_normalized(self):
         first = embed('<button aria-label="Save">Save</button>')
         second = embed('<button aria-label="Save">Save</button>')

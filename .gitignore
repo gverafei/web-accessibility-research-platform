@@ -7,6 +7,9 @@
 results/
 datasets/
 /research/
+/data/
+/qa/
+/AGENTS.md
 *.db
 *.sqlite
 *.sqlite3
@@ -21,7 +24,7 @@ htmlcov/
 .venv-docs/
 venv/
 
-# Generated documentation (published as a GitHub Pages artifact)
+# Generated local documentation
 /site/
 
 # Node.js
@@ -40,3 +43,23 @@ web/messages.pot
 *~
 ._*
 .$*
+
+# Runtime service data must remain private
+/db/data/
+/qdrant/storage/
+
+# Local development guidance
+.agents/
+.codex/
+CLAUDE.md
+
+# LaTeX report build products
+*.aux
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Extension copies built for other platform addresses (scripts/build_extension.sh)
+build/

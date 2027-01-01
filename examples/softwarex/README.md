@@ -22,6 +22,8 @@ not report its outcome as part of the controlled 125-page comparison.
 
 ## Reproduce Table 7 and Figure 5
 
+These steps use A11yResearch 1.0.0 (tag `v1.0.0`), the version of the article. Version 1.1.0 also imports the packages and shows their pages, runs and measurements, but not the recorded comparison.
+
 Download the Example 2 package above. In A11yResearch 1.0.0, choose **Import**, select the package, then open **Comparisons → SoftwareX Example 2 — Minimal patches**. This comparison uses measurements of the original and retained candidate under matching local conditions. The **Remediation runs** view preserves the generation history and the scores available when each run stopped.
 
 To generate the manuscript table and four-panel figure directly from the same download, run the following from the repository root with Python, NumPy and Matplotlib (the figure was verified with NumPy 2.3.3 and Matplotlib 3.10.6):
@@ -43,7 +45,7 @@ The script writes `table7.csv` and `figure5.png`. Panel D counts candidates meet
    for import or inspection, and no evaluator/model execution is requested.
 
 Original local IDs in the manifest are provenance; destination IDs differ.
-Re-importing creates a separate copy. For an individual accepted run, **Compare with original** uses its execution-time measurements. External assets may
+Re-importing creates a separate copy. In version 1.0.0, **Compare with original** of an accepted run uses its execution-time measurements. External assets may
 have changed, and frozen automated scores do not establish full WCAG conformance.
 Missing optional legacy artifacts are documented rather than reconstructed.
 

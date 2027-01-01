@@ -12,6 +12,11 @@ class RemediationTaxonomyTests(unittest.TestCase):
         self.assertEqual(category_for_rule("color-contrast"), "Layout")
         self.assertEqual(category_for_rule("future-rule"), "Unclassified")
 
+    def test_missing_measurement_is_not_zero(self):
+        result = axe_taxonomy("/missing-audit")
+        self.assertIsNone(result["Syntactic"]["count"])
+        self.assertEqual(result["Layout"]["status"], "not_assessed")
+
     def test_counts_affected_elements(self):
         payload = {"violations": [
             {"id": "image-alt", "impact": "critical", "nodes": [{}, {}]},

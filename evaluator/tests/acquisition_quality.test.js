@@ -14,6 +14,8 @@ test('verification and HTTP errors are not home-page measurements', () => {
     assert.ok(pageRejection({url:'https://example.org',title},{}));
   }
   assert.ok(pageRejection({url:'https://example.org',httpStatus:503},{}));
+  assert.match(pageRejection({url:'https://example.org',httpStatus:500,title:'La URL  solicitada ha sido bloqueada'}),/HTTP 500 "La URL solicitada ha sido bloqueada"\./);
+  assert.match(pageRejection({url:'https://example.org',httpStatus:500}),/HTTP 500\.$/);
 });
 test('legitimate sparse/login/accessibility education pages remain eligible', () => {
   for (const title of ['Login','Internet Speed Test','Security research: accessible captcha','Best scooter for Adults & Kids']) {

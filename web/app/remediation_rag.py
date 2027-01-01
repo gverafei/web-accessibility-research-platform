@@ -4,6 +4,14 @@ import math
 import os
 import re
 from collections import Counter
+import requests
+from rag_corpus import active_collection
+import hashlib
+import json
+import math
+import os
+import re
+from collections import Counter
 
 import requests
 from rag_corpus import active_collection
@@ -67,22 +75,54 @@ def embed(text):
     return [round(value / norm, 7) for value in vector]
 
 
-def retrieval_query(axe_evidence, feedback=""):
+
+
+
+
+
+
+
+
+
+
+def prompt_context(items):
+    oversized_rules = {item.get('rule_id') or item.get('rule_name') for item in items
+                       if len(str(item.get('code') or '')) > MAX_ACT_CODE_CHARS}
+    items = [item for item in items if (item.get('rule_id') or item.get('rule_name')) not in oversized_rules]
+    if not items:
+        return "No retrieved ACT examples were available."
+    blocks = []
+    for number, item in enumerate(items, 1):
+        requirements = ", ".join(item.get("requirements") or []) or "Named accessibility rule guidance"
+        role = "pattern to emulate" if item.get("expected") == "passed" else "counterexample to avoid"
+        blocks.append(
+            f"Accessibility evidence {number} — {item.get('rule_name')} ({item.get('expected')}, {role}; {requirements})\n"
+            f"Provenance: {item.get('source') or 'W3C ACT Rules'}\n"
+            f"Source: {item.get('rule_page')}\n"
+            f"Applicability: {item.get('guidance') or 'Apply only to the measured concept; an example is not page certification.'}\n"
+            f"Code example:\n{item.get('code', '')}"
+        )
+    return "\n\n".join(blocks)
+
+
+def retrieval_query(axe_evidence, feedback="", lighthouse_evidence=()):
     rules = [str(item.get("rule") or "") for item in (axe_evidence or [])]
+    # Lighthouse reuses these audit identifiers. Admit only identifiers with
+    # an existing exact ACT mapping; textual similarity is not applicability.
+    rules = list(dict.fromkeys(rules + [str(item.get('audit') or item.get('id') or '')
+        for item in lighthouse_evidence if (item.get('audit') or item.get('id')) in AXE_ACT_TERMS]))
     aliases = [AXE_ACT_TERMS[rule] for rule in rules if rule in AXE_ACT_TERMS]
     severity = {'critical': 4, 'serious': 3, 'moderate': 2, 'minor': 1}
     prioritized = sorted(axe_evidence or [], key=lambda item: (
         severity.get(item.get('impact'), 0), len(item.get('nodes') or [])), reverse=True)
     priority = ','.join(dict.fromkeys(str(item.get('rule') or '') for item in prioritized))
-    return " ".join([f"AXE_RULES={','.join(rules)}", f"AXE_PRIORITY={priority}", "HTML accessibility remediation", *rules, *aliases, json.dumps(axe_evidence or [], ensure_ascii=False), feedback or ""])
-
+    return " ".join([f"AXE_RULES={','.join(rules)}", f"AXE_PRIORITY={priority}", "HTML accessibility remediation", *rules, *aliases, json.dumps(axe_evidence or [], ensure_ascii=False), "LIGHTHOUSE="+json.dumps(list(lighthouse_evidence), ensure_ascii=False), feedback or ""])
 
 def adaptive_example_limit(failures, baseline=4):
     """Allow complete pairs for measured concepts, bounded to twelve examples."""
     concepts = {AXE_ACT_TERMS[item.get('rule')] for item in failures or []
                 if item.get('rule') in AXE_ACT_TERMS}
     return min(12, max(2, int(baseline), 2 * len(concepts)))
-
 
 def status():
     try:
@@ -95,7 +135,6 @@ def status():
         return {"available": count > 0, "count": count, "message": "RAG-ACT: W3C ACT examples and source-attributed complementary guidance" if count else "RAG-ACT corpus is empty. Synchronize the local examples before using retrieval; evaluation remains available."}
     except (requests.RequestException, OSError, ValueError):
         return {"available": False, "count": 0, "message": "The local vector database is unavailable."}
-
 
 def retrieve(query, limit=6, previously_supplied=()):
     if not query.strip():
@@ -196,30 +235,9 @@ def retrieve(query, limit=6, previously_supplied=()):
             seen.update((rule_id,item.get("expected")) for item in pair)
     return selected
 
-
 def retrieval_evidence(items, failures):
     names={AXE_ACT_TERMS[item.get("rule")] for item in failures if item.get("rule") in AXE_ACT_TERMS}
     covered={item.get("rule_name") for item in items}
     covered_normalized={str(name or '').casefold() for name in covered}
     pairs={item.get("rule_id") for item in items if {candidate.get("expected") for candidate in items if candidate.get("rule_id")==item.get("rule_id")} >= {"passed","failed"}}
     return {"requested_concepts":sorted(names),"covered_concepts":sorted(covered),"missing_concepts":sorted(name for name in names if name.casefold() not in covered_normalized),"unmapped_axe_rules":sorted({item.get('rule') for item in failures if item.get('rule') and item.get('rule') not in AXE_ACT_TERMS}),"matched_pairs":len(pairs),"examples":len(items),"retrieval_method":"exact Axe-to-ACT mapping + lexical reranking + local vector fallback","semantic_embedding":False}
-
-
-def prompt_context(items):
-    oversized_rules = {item.get('rule_id') or item.get('rule_name') for item in items
-                       if len(str(item.get('code') or '')) > MAX_ACT_CODE_CHARS}
-    items = [item for item in items if (item.get('rule_id') or item.get('rule_name')) not in oversized_rules]
-    if not items:
-        return "No retrieved ACT examples were available."
-    blocks = []
-    for number, item in enumerate(items, 1):
-        requirements = ", ".join(item.get("requirements") or []) or "Named accessibility rule guidance"
-        role = "pattern to emulate" if item.get("expected") == "passed" else "counterexample to avoid"
-        blocks.append(
-            f"Accessibility evidence {number} — {item.get('rule_name')} ({item.get('expected')}, {role}; {requirements})\n"
-            f"Provenance: {item.get('source') or 'W3C ACT Rules'}\n"
-            f"Source: {item.get('rule_page')}\n"
-            f"Applicability: {item.get('guidance') or 'Apply only to the measured concept; an example is not page certification.'}\n"
-            f"Code example:\n{item.get('code', '')}"
-        )
-    return "\n\n".join(blocks)

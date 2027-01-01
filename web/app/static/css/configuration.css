@@ -1,42 +1,31 @@
-.configuration-tabs {
-  gap: .45rem;
-  border-bottom: 1px solid var(--line);
-  padding: 0;
+/* Flat workspace tabs above the shared bordered section surfaces. */
+.configuration-tabs { flex-wrap:wrap; gap:1rem; }
+html[data-theme] .app-main .configuration-tabs .workspace-tab {
+  display:inline-flex; align-items:center; gap:.4rem;
+  padding:.65rem .3rem; border:0; border-bottom:2px solid transparent;
+  height:auto; min-height:0; box-shadow:none;
+  border-radius:0; background:transparent; color:var(--ui-muted);
+  font:inherit; font-size:.8rem; text-decoration:none; cursor:pointer;
 }
-.configuration-tabs .nav-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 2.75rem;
-  padding: .55rem 1rem;
-  margin-bottom: -1px;
-  border: 1px solid var(--line);
-  border-top: 3px solid transparent;
-  border-radius: 9px 9px 0 0;
-  background: color-mix(in srgb, var(--uv-blue) 7%, var(--surface));
-  color: var(--muted);
-  font-size: .95rem;
-  font-weight: 600;
+html[data-theme] .app-main .configuration-tabs .workspace-tab.active,
+html[data-theme] .app-main .configuration-tabs .workspace-tab[aria-selected="true"] {
+  border-bottom-color:var(--ui-green); color:var(--ui-ink);
 }
-.configuration-tabs .nav-link.active {
-  border-color: var(--line);
-  border-top-color: var(--uv-blue);
-  border-bottom-color: var(--surface);
-  background: var(--surface);
-  color: var(--uv-blue);
+.configuration-tabs .workspace-tab:hover { color:var(--ui-ink); }
+.configuration-tabs .button-icon { width:1rem; height:1rem; }
+.configuration-tab-content { padding:.5rem 0; }
+.configuration-section,
+.configuration-page .model-catalog-editor {
+  padding:1.25rem; margin-bottom:1rem;
+  border:1px solid var(--ui-line); border-radius:8px;
+  background:var(--ui-surface);
 }
-.configuration-tabs .nav-link:hover,
-.configuration-tabs .nav-link:focus-visible { color: var(--uv-blue); }
-.configuration-tabs .button-icon { width: 1rem; height: 1rem; margin-right: .45rem; }
-.configuration-tab-content {
-  padding: 1.5rem;
-  border: 1px solid var(--line);
-  border-top: 0;
-  border-radius: 0 0 14px 14px;
-  background: var(--surface);
-}
-@media (max-width: 600px) {
-  .configuration-tabs { padding: 0; gap: .25rem; flex-wrap: nowrap; }
-  .configuration-tabs .nav-link { flex: 1; padding: .55rem .65rem; font-size: .9rem; }
-  .configuration-tab-content { padding: 1rem .75rem; }
+.configuration-section :is(h2,h3) { font-size:1rem; margin-bottom:.75rem; }
+.configuration-section p { font-size:.8rem; }
+.configuration-section-danger { margin-top:1.5rem; }
+@media (max-width:600px) {
+  .configuration-tabs { gap:.35rem; }
+  .configuration-tabs .workspace-tab { padding:.6rem .3rem; }
+  .configuration-section,
+  .configuration-page .model-catalog-editor { padding:1rem; }
 }

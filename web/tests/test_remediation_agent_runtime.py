@@ -30,6 +30,14 @@ class AgentRuntimeTests(unittest.TestCase):
         self.assertEqual(runtime.state,'complete')
         self.assertEqual(len(runtime.transitions),7)
 
+    def test_admitted_source_can_finish_before_prompting(self):
+        runtime=AgentRuntime(1,42,.2,240)
+        for stage in ('acquire','transform','complete'):
+            runtime.move(stage,reason='fixture source already meets targets')
+        self.assertEqual(runtime.state,'complete')
+        self.assertEqual([row['to'] for row in runtime.transitions],['acquire','transform','complete'])
+        self.assertEqual(runtime.tools.records,[])
+
     def test_tool_contract_validates_inputs_and_records_failure(self):
         runtime=AgentRuntime(1,42,.2,240)
         contract=ToolContract('double','1.0','Double a value',('value',),'integer',True)

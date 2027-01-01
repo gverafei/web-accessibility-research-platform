@@ -4,37 +4,10 @@ import json
 from pathlib import Path
 
 
-LAYOUT_RULES = {
-    "meta-viewport", "meta-viewport-large", "color-contrast",
-    "avoid-inline-spacing", "target-size", "frame-title",
-    "color-contrast-enhanced",
-}
+from accessibility_taxonomy import RULES, CATALOG
 
-SYNTACTIC_RULES = {
-    "blink", "scope-attr-valid", "aria-allowed-attr", "aria-allowed-role",
-    "aria-valid-attr", "aria-valid-attr-value", "autocomplete-valid",
-    "role-img-alt", "td-headers-attr", "area-alt", "object-alt", "svg-img-alt",
-    "input-image-alt", "image-alt", "html-lang-valid", "html-xml-lang-mismatch",
-    "duplicate-id-aria", "tabindex", "valid-lang", "aria-required-attr",
-    "aria-required-parent", "aria-required-children", "aria-deprecated-role",
-    "presentation-role-conflict", "aria-prohibited-attr", "list",
-    "frame-focusable-content", "meta-refresh", "marquee", "skip-link",
-    "landmark-no-duplicate-contentinfo", "landmark-contentinfo-is-top-level",
-    "landmark-one-main", "landmark-unique", "landmark-banner-is-top-level",
-    "landmark-complementary-is-top-level", "landmark-main-is-top-level",
-    "landmark-no-duplicate-main", "landmark-no-duplicate-banner", "document-title",
-    "label", "label-title-only", "summary-name", "definition-list", "dlitem",
-    "th-has-data-cells", "empty-table-header", "empty-heading", "listitem",
-    "image-redundant-alt", "link-name", "link-in-text-block", "input-button-name",
-    "aria-text", "aria-tooltip-name", "aria-command-name", "aria-input-field-name",
-    "aria-meter-name", "aria-progressbar-name", "aria-dialog-name",
-    "aria-toggle-field-name", "aria-hidden-body", "aria-hidden-focus",
-    "nested-interactive", "scrollable-region-focusable", "no-autoplay-audio",
-    "region", "frame-tested", "frame-title-unique", "video-caption", "heading-order",
-    "accesskeys", "page-has-heading-one", "bypass", "server-side-image-map",
-    "button-name", "aria-roledescription", "aria-roles", "duplicate-id",
-    "duplicate-id-active", "html-has-lang", "select-name",
-}
+LAYOUT_RULES = {key for key, row in RULES.items() if row['category'] == 'Layout'}
+SYNTACTIC_RULES = {key for key, row in RULES.items() if row['category'] == 'Syntactic'}
 
 
 def category_for_rule(rule_id):
@@ -47,7 +20,7 @@ def category_for_rule(rule_id):
 
 def axe_taxonomy(raw_path):
     """Count affected elements (not only distinct rules) per category."""
-    result = {name: {"count": 0, "rules": []} for name in ("Syntactic", "Layout", "Unclassified")}
+    result = {name: {"count": None, "rules": [], "status": "not_assessed", "catalog_version": CATALOG["version"]} for name in ("Syntactic", "Layout", "Unclassified")}
     path = Path(raw_path or "")
     if not path.is_file():
         return result
@@ -55,6 +28,10 @@ def axe_taxonomy(raw_path):
         violations = json.loads(path.read_text(encoding="utf-8"))["violations"]
     except (OSError, ValueError, KeyError, TypeError):
         return result
+    if not isinstance(violations, list) or any(not isinstance(v, dict) for v in violations):
+        return result
+    for category in result.values():
+        category.update(count=0, status="assessed")
     for violation in violations:
         if 'best-practice' in violation.get('tags', []):
             continue

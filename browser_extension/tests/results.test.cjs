@@ -50,13 +50,13 @@ test('background completion persists scores even while the panel is closed', asy
   let saved;
   const context = vm.createContext({Intl, URL, Set, Date, fetch:async()=>({ok:true,json:async()=>completion}),
     importScripts:()=>{},chrome:{runtime:{onInstalled:{addListener(){}},onMessage:{addListener(){}},onStartup:{addListener(){}}},
-      storage:{local:{get:async()=>({activeRequestId:3,runUrl:'https://example.org/',runTabId:null}),
-        set:async value=>{saved=value;},remove:async()=>{}}},
+      storage:{local:{get:async()=>({'tab:9':{activeRequestId:3,runUrl:'https://example.org/'}}),
+        set:async value=>{saved=value['tab:9'];},remove:async()=>{}}},
       alarms:{create:async()=>{},clear:async()=>{},onAlarm:{addListener(){}}},notifications:{create(){}}}});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../results.js'),'utf8'),context);
   // Suppress only automatic startup; call the real background completion below.
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8').replace(/trackActiveRequest\(\);\s*$/,''),context);
-  await vm.runInContext('finishRequest(3)',context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8').replace(/trackActiveRequests\(\);\s*$/,''),context);
+  await vm.runInContext('finishRequest(9)',context);
   assert.equal(saved.lastCompletion.measurements.final.axe,37);
   assert.equal(saved.lastCompletion.reportUrl,completion.report_url);
   assert.equal(saved.completedRequestId,3);
@@ -72,15 +72,15 @@ test('cached completion injects the existing candidate without navigation or ano
     return url===completion.candidate_url?{ok:true,text:async()=>'<html>Stored candidate</html>'}:{ok:true,json:async()=>completion};
   },importScripts:()=>{},chrome:{
     runtime:{onInstalled:{addListener(){}},onMessage:{addListener(){}},onStartup:{addListener(){}}},
-    storage:{local:{get:async()=>({activeRequestId:3,runTabId:9,runReused:true,locale:'en',runUrl:'https://example.org/'}),
-        set:async value=>{if(value.lastCompletion)saved=value;},remove:async()=>{}}},
+    storage:{local:{get:async()=>({'tab:9':{activeRequestId:3,runReused:true,runUrl:'https://example.org/'},locale:'en'}),
+        set:async value=>{if(value['tab:9']?.lastCompletion)saved=value['tab:9'];},remove:async()=>{}}},
     tabs:{get:async()=>({url:'https://example.org/'}),update:async()=>{throw new Error('No navigation');}},
     scripting:{executeScript:async value=>{assert.equal(injected,undefined);injected=value;}},
     alarms:{clear:async()=>{},onAlarm:{addListener(){}}},notifications:{create(){}}}});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../results.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../injection.js'),'utf8'),context);
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8').replace(/trackActiveRequest\(\);\s*$/,''),context);
-  await vm.runInContext('Promise.all([finishRequest(3),finishRequest(3)])',context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8').replace(/trackActiveRequests\(\);\s*$/,''),context);
+  await vm.runInContext('Promise.all([finishRequest(9),finishRequest(9)])',context);
   assert.deepEqual(fetched,['http://localhost/api/browser-extension/requests/3',completion.candidate_url]);
   assert.equal(injected.target.tabId,9);assert.equal(injected.world,'MAIN');
   assert.equal(injected.args[0],'<html>Stored candidate</html>');
@@ -110,25 +110,13 @@ test('recovered completion uses frozen configuration instead of submitted RAG co
   assert.equal(completion.config.preservationName,'Minimal patches');
 });
 
-test('extension defaults to an accessible stored-result reuse switch', () => {
-  const html=fs.readFileSync(path.join(__dirname,'../sidepanel.html'),'utf8');
-  assert.match(html,/id="reuseResults" type="checkbox" role="switch" checked/);
-  assert.match(html,/id="useRag" type="checkbox" role="switch"/);
-  assert.match(html,/id="language" aria-label=/);
-  assert.match(html,/id="theme" aria-label=/);
-  const source=fs.readFileSync(path.join(__dirname,'../sidepanel.js'),'utf8');
-  assert.match(source,/forceRerun=!\$\('reuseResults'\)\.checked/);
-  assert.match(source,/force_rerun:forceRerun/);
-});
-
-test('compact options keep hidden preferences and numbering without explanatory paragraphs', () => {
-  const html = fs.readFileSync(path.join(__dirname, '../sidepanel.html'), 'utf8');
-  assert.match(html, /id="preferences" class="preferences" hidden/);
-  assert.match(html, /id="preferencesButton".*aria-expanded="false" aria-controls="preferences"/);
-  assert.match(html, /<legend><b>4<\/b> <span data-i18n="storedResultsTitle"/);
-  assert.match(html, /<legend><b>3<\/b> <span data-i18n="optionalEvidence"/);
-  assert.doesNotMatch(html, /id="(?:ragHelp|reuseHelp)"|aria-describedby="(?:ragHelp|reuseHelp)"/);
-  assert.doesNotMatch(html, /header-preferences/);
+test('without targets the target column disappears', () => {
+  const states = [];
+  const get = id => id === 'completionScores' ? {classList: {toggle: (name, on) => states.push([name, on])}} : {};
+  const item = {measurements: {original: {axe: 3}, final: {axe: 0}, targets: {}}};
+  results().paint(item, 'es', get);
+  results().paint({measurements: {...item.measurements, targets: {axe: 5}}}, 'es', get);
+  assert.deepEqual(states, [['no-targets', true], ['no-targets', false]]);
 });
 
 test('return to unchanged original URL explicitly reloads the injected document', async () => {

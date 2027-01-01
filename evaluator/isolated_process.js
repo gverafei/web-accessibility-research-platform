@@ -35,6 +35,7 @@ function runIsolatedNode(args, { timeoutMs = 180000, maxBufferBytes = 100 * 1024
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error("A positive evaluator deadline is required");
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
+      env: require("./desktop_profile").childEnvironment(),
       detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe", "ipc"]
     });
     const owned = new Map(); const leaders = new Map();

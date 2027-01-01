@@ -1,3 +1,4 @@
+{% from '_section_heading.html' import section_heading %}
 <section class="card shadow-sm" id="ragKnowledge"
  data-status-url="{{ url_for('rag_maintenance.status') }}"
  data-sync-url="{{ url_for('rag_maintenance.synchronize') }}"
@@ -15,7 +16,7 @@
   "syncError":_("Synchronization failed. The previous corpus was preserved. See worker logs.")
  }|tojson }}'>
  <div class="card-body p-4">
-  <h2 class="h4">{{ _('RAG-ACT knowledge') }}</h2>
+  {{ section_heading(1, _('RAG-ACT knowledge')) }}
   <p class="text-muted">{{ _('Initialize or update the examples used by adaptive retrieval. This is separate from enabling RAG-ACT in a remediation. No LLM or paid embedding calls are made.') }}</p>
   <dl class="row g-3 mb-3">
    <div class="col-sm-6 col-xl-3"><dt class="form-label">{{ _('Corpus status') }}</dt><dd id="ragCorpusStatus" class="mb-0">—</dd></div>

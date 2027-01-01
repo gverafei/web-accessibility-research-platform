@@ -1,0 +1,186 @@
+/* A11yResearch component sheet: one look for every screen.
+ * Loaded last, after the legacy sheets (style, theme, workspace…). It sets the
+ * shared type, headings, buttons, links, form controls, numbers and tables, so
+ * screens ported from SoftwareX and the harness screens read as one system.
+ * Remediation selectors (.tier-card) keep their own colour language.
+ */
+:root, html[data-theme] {
+  --ui-font: "Inter", "InterVariable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --brand: #18529d;
+  --brand-strong: #123f7a;
+  --brand-ink: #ffffff;
+  --brand-soft: color-mix(in srgb, #18529d 9%, #ffffff);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, #18529d 35%, transparent);
+  --control-radius: 9px;
+  --control-height: 36px;
+}
+html[data-theme="dark"] {
+  --brand: #8fbcf5;
+  --brand-strong: #b7d4fb;
+  --brand-ink: #0c1a2c;
+  --brand-soft: color-mix(in srgb, #8fbcf5 14%, #1e1e1e);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, #8fbcf5 40%, transparent);
+}
+
+/* Type: Inter everywhere, readable base size, aligned digits. */
+html[data-theme] body {
+  font-family: var(--ui-font);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+html[data-theme] .app-main { font-variant-numeric: tabular-nums; }
+html[data-theme] .app-main :is(code, kbd, pre, samp, .font-monospace) { font-family: var(--ui-mono); }
+
+/* Page headings: one size and weight for every screen. */
+html[data-theme] .app-main :is(.app-page-heading, .platform-heading, .launch-intro, .activity-hero) { margin: 4px 0 20px; padding: 0; }
+html[data-theme] .app-main :is(.app-page-heading, .platform-heading, .launch-intro, .activity-hero) h1,
+html[data-theme] .app-main .launch-intro h1 {
+  margin: 0 0 6px;
+  font-family: var(--ui-font);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.015em;
+  white-space: normal;
+  color: var(--ui-ink);
+}
+html[data-theme] .app-main :is(.app-page-heading, .platform-heading, .launch-intro, .activity-hero) p {
+  max-width: none;
+  margin: 0;
+  font-size: .9375rem;
+  line-height: 1.5;
+  color: var(--ui-muted);
+}
+html[data-theme] .app-main :is(.report-heading, .report-hero, .comparison-hero) h1 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: -.015em;
+  line-height: 1.25;
+}
+
+/* Buttons: the primary action is filled; the rest are quiet outlines. */
+html[data-theme] .app-main :is(.btn, .experiment-action):not(.btn-link):not(.tier-card *):not(.model-tier-card *) {
+  min-height: 32px;
+  border-radius: var(--control-radius);
+  font-size: .8125rem;
+  font-weight: 500;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+}
+html[data-theme] .app-main :is(.btn-primary, .btn-accent):not(.tier-card *):not(.model-tier-card *) {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+html[data-theme] .app-main :is(.btn-primary, .btn-accent):not(.tier-card *):not(.model-tier-card *):is(:hover, :active, .active) {
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
+  color: var(--brand-ink);
+}
+html[data-theme] .app-main :is(.btn-primary, .btn-accent):disabled {
+  background: color-mix(in srgb, var(--brand) 38%, var(--ui-surface));
+  border-color: transparent;
+  color: var(--brand-ink);
+  opacity: 1;
+}
+html[data-theme] .app-main :is(.btn-danger):not(:disabled) {
+  background: color-mix(in srgb, var(--ui-red) 8%, var(--ui-surface));
+}
+html[data-theme] .app-main :is(.btn, .experiment-action):focus-visible { outline: 0; box-shadow: var(--focus-ring); }
+
+/* Links: brand colour, visible underline on hover and focus. */
+html[data-theme] .app-main a:not(.btn):not(.experiment-action):not(.sidebar-link) {
+  color: var(--brand);
+  text-underline-offset: .18em;
+}
+html[data-theme] .app-main a:not(.btn):not(.experiment-action):hover { color: var(--brand-strong); }
+html[data-theme] .app-main a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 3px; }
+html[data-theme] .app-main .history-action {
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--brand);
+}
+html[data-theme] .app-main .history-action:is(.danger, [data-delete], .history-action-delete) { color: var(--ui-red); }
+
+/* Form controls. */
+html[data-theme] .app-main :is(.form-control, .form-select):not(.tier-card *) {
+  min-height: var(--control-height);
+  border-radius: var(--control-radius);
+  font-size: .875rem;
+}
+html[data-theme] .app-main textarea.form-control { min-height: 0; }
+html[data-theme] .app-main :is(.form-control, .form-select):focus {
+  border-color: var(--brand);
+  box-shadow: var(--focus-ring);
+}
+html[data-theme] .app-main .form-label { font-weight: 600; font-size: .8125rem; }
+html[data-theme] .app-main .form-text { font-size: .8125rem; color: var(--ui-muted); }
+
+/* Numbers: same family as the text, aligned digits. */
+html[data-theme] .app-main .research-metric strong,
+html[data-theme] .app-main .summary-metrics .research-metric strong {
+  font-family: var(--ui-font);
+  font-weight: 650;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+html[data-theme] .app-main .research-metric > span,
+html[data-theme] .app-main .summary-metrics .research-metric > span {
+  font-size: .75rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* Tables. */
+html[data-theme] .app-main .table { font-size: .8125rem; }
+html[data-theme] .app-main .table > thead th {
+  font-size: .6875rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--ui-muted);
+}
+
+/* New remediation: same card language as the other forms, no terminal prompt. */
+html[data-theme] .app-main .launch-workspace { max-width: none; margin: 0; }
+html[data-theme] .app-main .launch-console { border-radius: 16px; box-shadow: 0 1px 2px #0000000a, 0 4px 16px #0000000a; }
+html[data-theme] .app-main .launch-console .console-label { padding: 20px 22px 8px; font-size: .9375rem; font-weight: 600; }
+html[data-theme] .app-main .launch-console textarea {
+  margin: 0 22px;
+  width: calc(100% - 44px);
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--control-radius);
+  font-family: var(--ui-mono);
+  font-size: .8125rem;
+  background: var(--ui-surface);
+}
+html[data-theme] .app-main .launch-console textarea:focus { border-color: var(--brand); box-shadow: var(--focus-ring); outline: 0; }
+html[data-theme] .app-main .console-help { font-size: .8125rem; }
+html[data-theme] .app-main .console-input { border-radius: var(--control-radius); min-height: var(--control-height); font-size: .875rem; }
+html[data-theme] .app-main .console-input:focus-within { outline: 0; border-color: var(--brand); box-shadow: var(--focus-ring); }
+
+/* Contrast fixes found by Axe on the platform's own pages (WCAG 1.4.3). */
+html[data-theme] .app-main code { color: #a3245f; }
+html[data-theme="dark"] .app-main code { color: #f39ac4; }
+html[data-theme] .app-main :is(.page-evidence, .text-muted, .badge.text-bg-light, .badge.bg-light) { color: var(--ui-muted) !important; }
+html[data-theme] .app-main .badge:not([class*="bg-"]):not([class*="text-bg"]) { color: var(--ui-ink); }
+html[data-theme] .tier-heading .tier-key { background: color-mix(in srgb, var(--tier-color) 72%, #000); }
+html[data-theme] .tier-tag { color: color-mix(in srgb, var(--tier-color) 55%, var(--ui-ink)); }
+html[data-theme] .comparison-heatmap .heat-cell { background: color-mix(in srgb, var(--brand) calc(var(--heat, 0%) * .4), transparent); }
+html[data-theme] .comparison-heatmap .heat-lower { background: color-mix(in srgb, #b5403b calc(var(--heat, 0%) * .4), transparent); }
+html[data-theme] .app-main tr.comparison-duplicate { opacity: 1; }
+html[data-theme] .app-main tr.comparison-duplicate > td { background: var(--ui-paper); }
+
+/* Catalog tabs: Taxonomía, Skills, Tools and Agents share one sidebar entry. */
+.catalog-tabs { display: flex; gap: 4px; margin: 0 0 18px; border-bottom: 1px solid var(--ui-line); }
+.catalog-tabs a { padding: 8px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--ui-muted) !important; font-weight: 500; text-decoration: none; }
+.catalog-tabs a:hover { color: var(--ui-ink) !important; }
+.catalog-tabs a[aria-current="page"] { color: var(--brand) !important; border-bottom-color: var(--brand); font-weight: 600; }
+
+/* New remediation: each option keeps its explanation directly below it. */
+html[data-theme] .app-main .launch-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 22px; }
+html[data-theme] .app-main .launch-toggle .launch-control-help { margin: 4px 0 0 26px; font-size: .8125rem; color: var(--ui-muted); }
+html[data-theme] .app-main .capture-name-control .launch-control-help { display: block; margin-top: 4px; font-weight: 400; font-size: .8125rem; color: var(--ui-muted); }
+html[data-theme] .app-main .launch-primary-controls > .capture-name-control { grid-column: 1 / -1; }
+.launch-inline-number{display:flex;gap:.5rem;align-items:center;margin:.35rem 0 0 1.6rem;font-size:.85rem}.launch-inline-number input{width:6rem}

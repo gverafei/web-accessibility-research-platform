@@ -7,6 +7,8 @@
   const notice = document.getElementById('remediationLiveStatus');
   const rows = () => [...table.querySelectorAll('tbody tr[data-run-id]')];
   function filter() {
+    if (table.closest?.('#remediationCatalogPanel')) return;
+    if (table._historyPagination) { table._historyPagination.render(); return; }
     const term = input.value.trim().toLocaleLowerCase();
     const current = rows();
     let visible = 0;
@@ -16,14 +18,17 @@
       if (entry) entry.hidden = row.hidden;
       if (!row.hidden) visible++;
     });
-    count.textContent = term ? `${visible} / ${current.length}` : '';
+    count.textContent = `${visible} / ${current.length}`;
     table.dispatchEvent?.(new Event('history:filtered'));
   }
   input.addEventListener('input', filter);
   table.addEventListener('history:changed', filter);
   async function refresh() {
     const active = rows().filter(row => ['queued', 'running'].includes(row.dataset.runStatus));
-    if (!active.length) return;
+    if (!active.length) {
+      if (table.closest?.('#remediationCatalogPanel')) window.setTimeout(refresh, 4000);
+      return;
+    }
     try {
       if (!document.hidden && !window.warpInteractionActive?.()) {
         for (let start = 0; start < active.length; start += 50) {

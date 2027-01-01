@@ -2,20 +2,20 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {init} = require('../app/static/js/history_selection.js');
 
-function fixture() {
+function fixture(serverPaged=false) {
   const target = value => Object.assign(value, {
     listeners: {},
     addEventListener(name, fn) { this.listeners[name] = fn; },
     emit(name, event = {}) { this.listeners[name]?.(event); }
   });
-  const rows = [false, false, true].map(disabled => {
+  const rows = [false, false, true].map((disabled,index) => {
     const entry = {hidden: false, dataset: {}};
-    const input = {disabled, checked: false, entry, closest: () => entry};
+    const input = {value:String(index+1), disabled, checked: false, entry, closest: () => entry};
     entry.querySelector = () => input;
     return input;
   });
   const all = target({checked: false}), button = {}, count = {};
-  const table = target({querySelectorAll: () => rows});
+  const table = target({querySelectorAll: () => rows, closest:()=>serverPaged?{}:null});
   const nodes = {'[data-history-select-all]': all, '[data-history-export]': button,
     '[data-history-selection-count]': count};
   const form = target({dataset: {historySelection: '.history'}, querySelector: selector => nodes[selector]});
@@ -128,4 +128,16 @@ test('active or hidden records ignore clicks; live completion makes them clickab
   f.rows[2].disabled = false; f.table.emit('history:filtered');
   rowClick(f, f.rows[2]);
   assert.equal(f.rows[2].entry.dataset.historySelected, 'true');
+});
+
+
+test('server paging keeps selections when records leave and reenter the visible page', () => {
+ const f=fixture(true);
+ f.rows[0].checked=true;f.table.emit('change');
+ const selected=f.rows.shift();f.table.emit('history:changed');
+ assert.equal(f.count.textContent,'(1)');
+ f.rows.unshift({...selected,checked:false});f.table.emit('history:changed');
+ assert.equal(f.rows[0].checked,true);
+ f.rows[0].checked=false;f.table.emit('change');
+ assert.equal(f.button.disabled,true);
 });

@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block title %}{{ _('Projects') }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/projects.css', v='20261220b') }}">{% endblock %}
+{% macro change(original, result) %}{% if original is none %}—{% else %}{{ '{:,}'.format(original) }} <span aria-hidden="true">→</span><span class="visually-hidden">{{ _('to') }}</span> {{ '{:,}'.format(result) }}{% endif %}{% endmacro %}
+{% block content %}
+<header class="app-page-heading projects-heading"><div><h1>{{ _('Projects') }}</h1><p>{{ _('Each project keeps its own evaluations, remediations, comparisons and analytics. Open one to see only what belongs to it.') }}</p></div>
+ <button type="button" class="btn btn-primary" data-project-form data-action="{{ url_for('projects.create') }}" data-title="{{ _('New project') }}">{{ _('New project') }}</button></header>
+<ul class="project-grid">{% for item in projects %}{% set is_open = current_project and current_project.id == item.id %}
+ <li class="project-card{% if is_open %} is-open{% endif %}" data-project="{{ item.id }}">
+  <div class="project-card-head"><h3><a href="/p/{{ item.id }}/">{{ item.name }}</a></h3>{% if is_open %}<span class="project-badge">{{ _('Open now') }}</span>{% endif %}</div>
+  <p>{{ item.description or _('No description') }}</p>
+  <dl>
+   <div><dt>{{ _('Evaluations') }}</dt><dd>{{ item.evaluations }}</dd></div>
+   <div><dt>{{ _('Remediations') }}</dt><dd>{{ item.runs }}{% if item.active %} <small>{{ _('%(count)s active', count=item.active) }}</small>{% endif %}</dd></div>
+   <div><dt>Axe</dt><dd>{{ change(item.axe_original, item.axe_result) }}</dd></div>
+   <div><dt>IBM</dt><dd>{{ change(item.ibm_original, item.ibm_result) }}</dd></div>
+   <div><dt>{{ _('Cost') }}</dt><dd>${{ '%.2f'|format(item.cost) }}</dd></div>
+  </dl>
+  <div class="project-actions">
+   <button type="button" class="btn btn-sm btn-outline-secondary" data-project-form data-action="{{ url_for('projects.edit', project_id=item.id) }}" data-title="{{ _('Edit project') }}" data-name="{{ item.name }}" data-description="{{ item.description or '' }}">{{ _('Edit') }}<span class="visually-hidden"> {{ item.name }}</span></button>
+   {% if item.runs %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('projects.export', project_id=item.id) }}" download>{{ _('Results table (CSV)') }}<span class="visually-hidden"> {{ item.name }}</span></a>{% endif %}
+   <button type="button" class="btn btn-sm btn-outline-danger" data-project-delete data-action="{{ url_for('projects.delete', project_id=item.id) }}" data-name="{{ item.name }}" data-contents="{{ _('It will permanently delete %(evaluations)s evaluation(s), %(runs)s remediation(s) and %(comparisons)s comparison(s), with their files. It cannot be undone.', evaluations=item.evaluations, runs=item.runs, comparisons=item.comparisons) }}">{{ _('Delete') }}<span class="visually-hidden"> {{ item.name }}</span></button>
+  </div>
+ </li>{% endfor %}</ul>
+<dialog class="project-dialog" id="projectDialog" aria-labelledby="projectDialogTitle"><form method="post">
+ <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+ <h2 id="projectDialogTitle"></h2>
+ <label class="form-label" for="projectName">{{ _('Name') }}</label><input class="form-control" id="projectName" name="name" maxlength="{{ max_name }}" required>
+ <label class="form-label" for="projectDescription">{{ _('Description (optional)') }}</label><textarea class="form-control" id="projectDescription" name="description" rows="2" maxlength="{{ max_description }}"></textarea>
+ <div class="project-dialog-actions"><button type="button" class="btn btn-outline-secondary" data-project-cancel>{{ _('Cancel') }}</button><button class="btn btn-primary">{{ _('Save') }}</button></div>
+</form></dialog>
+<dialog class="project-dialog" id="projectDelete" aria-labelledby="projectDeleteTitle" aria-describedby="projectDeleteContents"><form method="post">
+ <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+ <h2 id="projectDeleteTitle">{{ _('Delete project') }}</h2>
+ <p id="projectDeleteContents"></p>
+ <label class="form-label" for="projectConfirmation">{{ _('Write the name of the project to confirm:') }} <strong data-project-name></strong></label><input class="form-control" id="projectConfirmation" name="confirmation" autocomplete="off" required>
+ <div class="project-dialog-actions"><button type="button" class="btn btn-outline-secondary" data-project-cancel>{{ _('Cancel') }}</button><button class="btn btn-danger" disabled>{{ _('Delete permanently') }}</button></div>
+</form></dialog>
+{% endblock %}
+{% block scripts %}<script>
+(() => {
+  const dialog = document.getElementById('projectDialog'), form = dialog.querySelector('form');
+  document.querySelectorAll('[data-project-form]').forEach(button => button.addEventListener('click', () => {
+    form.action = button.dataset.action;
+    document.getElementById('projectDialogTitle').textContent = button.dataset.title;
+    form.elements.name.value = button.dataset.name || '';
+    form.elements.description.value = button.dataset.description || '';
+    dialog.showModal();
+    form.elements.name.focus();
+  }));
+  const removal = document.getElementById('projectDelete'), removalForm = removal.querySelector('form');
+  const written = removalForm.elements.confirmation, submit = removal.querySelector('.btn-danger');
+  let expected = '';
+  const same = value => value.trim().replace(/\s+/g, ' ') === expected;
+  document.querySelectorAll('[data-project-delete]').forEach(button => button.addEventListener('click', () => {
+    removalForm.action = button.dataset.action;
+    expected = button.dataset.name;
+    document.getElementById('projectDeleteContents').textContent = button.dataset.contents;
+    removal.querySelector('[data-project-name]').textContent = expected;
+    written.value = '';
+    submit.disabled = true;
+    removal.showModal();
+    written.focus();
+  }));
+  written.addEventListener('input', () => { submit.disabled = !same(written.value); });
+  removalForm.addEventListener('submit', () => { submit.disabled = true; });
+  document.querySelectorAll('[data-project-cancel]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+})();
+</script>{% endblock %}

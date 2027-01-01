@@ -1,21 +1,53 @@
 <!doctype html>
-<html lang="es" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A11yResearch: Web Accessibility Research Platform</title><link rel="stylesheet" href="sidepanel.css"><link rel="stylesheet" href="theme.css"></head><body class="extension-panel">
-<header><img class="mark" src="icons/warp-icon.svg" alt=""><div class="brand"><a class="platform-name" href="http://localhost/" target="_blank" rel="noopener">A11yResearch<span class="platform-description">Web Accessibility Research Platform</span></a><p data-i18n="subtitle">Remediación A11yResearch bajo demanda</p></div><button id="preferencesButton" class="icon-button" type="button" aria-label="Configuración" title="Configuración" aria-expanded="false" aria-controls="preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.2-2 .9-2-.6-2 3.5 1.5 1.6v2.3L2.4 15l2 3.5 2-.6 2 .9L9 21h4l.6-2.2 2-.9 2 .6 2-3.5-1.5-1.6v-2.3L19.6 9l-2-3.5-2 .6-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/></svg></button></header>
+<html lang="es" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>A11yResearch</title><link rel="stylesheet" href="sidepanel.css"></head><body>
+<header>
+<a class="brand" href="http://localhost/" target="_blank" rel="noopener"><img src="icons/a11yresearch-mark.svg" alt="" width="36" height="36"><span><strong>A11yResearch</strong><small data-i18n="tagline">Harness de accesibilidad web</small></span></a>
+<button id="preferencesButton" class="icon-button" type="button" aria-label="Configuración" title="Configuración" aria-expanded="false" aria-controls="preferences"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m5 0h2M4 17h2m5 0h9"/><circle cx="15.5" cy="7" r="2.5"/><circle cx="8.5" cy="17" r="2.5"/></svg></button>
+</header>
 <main>
-<section id="preferences" class="preferences" hidden>
-<label><span class="preference-label"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span data-i18n="language">Idioma</span></span><select id="language" aria-label="Idioma"><option value="es">Español</option><option value="en">English</option></select></label>
-<label><span class="preference-label"><span id="themeIcon"></span><span data-i18n="theme">Tema</span></span><select id="theme" aria-label="Tema"><option value="light" data-i18n="themeLight">Claro</option><option value="dark" data-i18n="themeDark">Oscuro</option><option value="system" data-i18n="themeSystem">Sistema</option></select></label>
+<section id="preferences" class="card preferences" hidden>
+<label class="wide"><span data-i18n="project">Proyecto</span><select id="project" aria-describedby="projectHelp"></select><small id="projectHelp" data-i18n="projectHelp">Aquí se guardan la evaluación y la remediación.</small></label>
+<label><span data-i18n="language">Idioma</span><select id="language"><option value="es">Español</option><option value="en">English</option></select></label>
+<label><span data-i18n="theme">Tema</span><select id="theme"><option value="light" data-i18n="themeLight">Claro</option><option value="dark" data-i18n="themeDark">Oscuro</option><option value="system" data-i18n="themeSystem">Sistema</option></select></label>
 </section>
-<section class="page"><small data-i18n="currentPage">Página actual</small><strong id="pageHost">Leyendo la pestaña activa…</strong><span id="pageUrl"></span></section>
-<section id="progress" class="progress" hidden><div class="ai-thinking" aria-hidden="true"><div class="thought-orb"><svg viewBox="0 0 64 64"><path class="spark spark-main" d="M32 8c1.7 13.4 8.6 20.3 22 22-13.4 1.7-20.3 8.6-22 22-1.7-13.4-8.6-20.3-22-22 13.4-1.7 20.3-8.6 22-22Z"/><path class="spark spark-small" d="M52 5c.5 4.4 2.8 6.7 7 7-4.2.5-6.5 2.8-7 7-.5-4.2-2.8-6.5-7-7 4.2-.3 6.5-2.6 7-7Z"/></svg></div><div><strong data-i18n="thinking">La IA está trabajando</strong><small data-i18n="thinkingDetail">Analiza, razona y prepara una versión accesible.</small></div></div><div class="status"><span id="phase">Adquirir</span><strong id="percent">0%</strong></div><div class="track"><i id="bar"></i></div><p id="message"></p><ol id="stages"><li data-stage="acquire">Adquirir</li><li data-stage="transform">Transformar</li><li data-stage="prompt">Prompt</li><li data-stage="generate">Generar</li><li data-stage="evaluate">Evaluar</li></ol><section id="completionScores" class="completion-scores" hidden aria-labelledby="scoresHeading">
-<h2 id="scoresHeading" data-i18n="resultScores">Mediciones de accesibilidad</h2>
-<table><thead><tr><th scope="col" data-i18n="measure">Medida</th><th scope="col" data-i18n="original">Original</th><th scope="col" data-i18n="final">Final</th><th scope="col" data-i18n="target">Objetivo</th></tr></thead>
-<tbody><tr><th scope="row" data-i18n="axeIssues">Instancias Axe</th><td id="axeOriginal">—</td><td id="axeFinal">—</td><td id="axeTarget">—</td></tr>
-<tr><th scope="row">Lighthouse</th><td id="lighthouseOriginal">—</td><td id="lighthouseFinal">—</td><td id="lighthouseTarget">—</td></tr></tbody></table>
-<p data-i18n="scoresHelp">Final corresponde al candidato retenido. — indica una medición no disponible.</p>
-<a id="completionReport" href="http://localhost/remediation/" target="_blank" rel="noopener" data-i18n="viewReport">Ver reporte completo ↗</a>
-</section><div id="completionSummary" class="completion-summary" hidden><small data-i18n="selectedConfiguration">Configuración utilizada</small><div><span><b>1</b><small data-i18n="modelStrategy">Estrategia de modelos</small><strong id="completedModel">—</strong></span><span><b>2</b><small data-i18n="accessibilityPreservation">Accesibilidad y preservación</small><strong id="completedPreservation">—</strong></span><span><b>3</b><small data-i18n="optionalEvidence">Evidencia opcional</small><strong id="completedEvidence">—</strong></span></div></div><button id="returnOriginal" type="button" data-i18n="returnOriginal" hidden>Volver al sitio original</button><button id="newPage" type="button" data-i18n="anotherPage" hidden>Nueva evaluación</button></section>
-<form id="runForm"><fieldset><legend><b>1</b> <span data-i18n="modelStrategy">Estrategia de modelos</span></legend><div class="slider-card model"><div class="slider-title"><strong id="modelName"></strong><output id="modelStep">1 / 5</output></div><div id="modelIdentity" class="model-choice-identity"></div><input id="modelLevel" type="range" min="0" max="4" step="1" value="0"><div class="dots"></div><p id="modelDetail"></p></div></fieldset>
-<fieldset><legend><b>2</b> <span data-i18n="accessibilityPreservation">Accesibilidad y preservación</span></legend><div class="slider-card preservation"><div class="slider-title"><strong id="preservationName"></strong><output id="preservationStep">1 / 5</output></div><input id="preservationLevel" type="range" min="0" max="4" step="1" value="0"><div class="dots"></div><span id="preservationSubtitle" class="preservation-subtitle"></span><p id="preservationDetail"></p><small id="recipe"></small></div></fieldset>
-<fieldset><legend><b>3</b> <span data-i18n="optionalEvidence">Evidencia opcional</span></legend><label class="toggle"><input id="useRag" type="checkbox" role="switch"><span data-i18n="useRag">Usar RAG-ACT adaptativo</span></label></fieldset><fieldset><legend><b>4</b> <span data-i18n="storedResultsTitle">Reutilización de resultados</span></legend><label class="toggle"><input id="reuseResults" type="checkbox" role="switch" checked><span data-i18n="reuseResults">Usar resultados guardados</span></label></fieldset><button id="start" type="submit" data-i18n="create">Crear versión accesible</button></form>
-<p id="captureScope" class="capture-scope"></p><p id="error" class="error" hidden></p></main><script src="controls.js"></script><script src="results.js"></script><script src="sidepanel.js"></script></body></html>
+<section class="page"><small class="caption" data-i18n="currentPage">Página actual</small><strong id="pageHost">Leyendo la pestaña activa…</strong><span id="pageUrl"></span>
+<p id="projectNote" class="project-note" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z"/></svg><span id="projectNoteText"></span> <button id="changeProject" class="link-button" type="button">Cambiar</button></p></section>
+<p id="error" class="error" role="alert" hidden></p>
+<section id="progress" class="card" hidden>
+<div class="status"><span id="phase" class="chip">Adquirir</span><strong id="percent">0%</strong></div>
+<div class="track" aria-hidden="true"><i id="bar"></i></div>
+<ol id="stages"><li data-stage="acquire">Adquirir</li><li data-stage="transform">Transformar</li><li data-stage="prompt">Prompt</li><li data-stage="generate">Generar</li><li data-stage="evaluate">Evaluar</li></ol>
+<p id="message" role="status"></p>
+<section id="completionScores" hidden aria-labelledby="scoresHeading">
+<h2 id="scoresHeading" class="caption" data-i18n="resultScores">Mediciones de accesibilidad</h2>
+<table><thead><tr><th scope="col" data-i18n="measure">Medida</th><th scope="col" data-i18n="original">Original</th><th scope="col" data-i18n="final">Remediada</th><th scope="col" class="target" data-i18n="target">Objetivo</th></tr></thead>
+<tbody><tr><th scope="row" data-i18n="axeIssues">Instancias Axe</th><td id="axeOriginal">—</td><td id="axeFinal">—</td><td id="axeTarget" class="target">—</td></tr>
+<tr id="ibmRow"><th scope="row" data-i18n="ibmViolations">Violaciones IBM</th><td id="ibmOriginal">—</td><td id="ibmFinal">—</td><td id="ibmTarget" class="target">—</td></tr>
+<tr id="ibmScoreRow"><th scope="row" data-i18n="ibmStatus">Estado IBM</th><td id="ibmScoreOriginal">—</td><td id="ibmScoreFinal">—</td><td id="ibmScoreTarget" class="target">—</td></tr>
+<tr><th scope="row">Lighthouse</th><td id="lighthouseOriginal">—</td><td id="lighthouseFinal">—</td><td id="lighthouseTarget" class="target">—</td></tr></tbody></table>
+<p id="completionReportLine"><a id="completionReport" href="http://localhost/remediation/" target="_blank" rel="noopener" data-i18n="viewReport">Ver reporte completo ↗</a></p>
+</section>
+<section id="completionSummary" hidden aria-labelledby="summaryHeading">
+<h2 id="summaryHeading" class="caption" data-i18n="selectedConfiguration">Configuración utilizada</h2>
+<dl><div><dt data-i18n="modelStrategy">Modelo de remediación</dt><dd id="completedModel">—</dd></div><div><dt data-i18n="policy">Política de remediación</dt><dd id="completedPolicy">—</dd></div><div><dt>RAG-ACT</dt><dd id="completedEvidence">—</dd></div><div><dt data-i18n="project">Proyecto</dt><dd id="completedProject">—</dd></div></dl>
+</section>
+<div class="actions"><button id="newPage" class="button primary" type="button" data-i18n="anotherPage" hidden>Nueva remediación</button><button id="returnOriginal" class="button" type="button" data-i18n="returnOriginal" hidden>Volver al sitio original</button></div>
+</section>
+<form id="runForm">
+<fieldset id="modelCard" class="tier-card"><legend class="caption" data-i18n="modelStrategy">Modelo de remediación</legend>
+<div class="tier-heading"><div><strong id="modelName">—</strong><small id="modelProvider"></small></div><output id="modelStep"></output></div>
+<span id="modelReasoning" class="tag"></span>
+<p id="adaptiveNote" class="adaptive-note" hidden><span class="key">P5</span><span><span id="adaptiveText"></span> <b id="adaptiveDecision"></b></span></p>
+<div id="modelStops" class="tier-stops named"></div></fieldset>
+<fieldset id="policyCard" class="tier-card"><legend class="caption" data-i18n="policy">Política de remediación</legend>
+<div class="tier-heading"><div><strong><span id="policyKey" class="key"></span> <span id="policyName">—</span></strong><small id="policyInput"></small></div><output id="policyStep"></output></div>
+<p id="policyDetail"></p>
+<div id="policyStops" class="tier-stops"></div></fieldset>
+<fieldset class="card toggles"><legend class="visually-hidden" data-i18n="options">Opciones</legend>
+<label class="toggle"><input id="useRag" type="checkbox" role="switch" checked><span data-i18n="useRag">Usar RAG-ACT</span></label>
+<label class="toggle"><input id="reuseResults" type="checkbox" role="switch" checked><span data-i18n="reuseResults">Usar resultados guardados</span></label></fieldset>
+<p id="recipe" class="hint"></p>
+<button id="start" class="button primary" type="submit" data-i18n="create" disabled>Iniciar remediación</button>
+<p id="captureScope" class="hint" data-i18n="captureScope"></p>
+</form>
+</main><script src="platform.js"></script><script src="controls.js"></script><script src="results.js"></script><script src="sidepanel.js"></script></body></html>

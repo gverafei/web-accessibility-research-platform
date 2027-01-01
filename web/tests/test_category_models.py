@@ -15,6 +15,7 @@ class CategoryModelTests(unittest.TestCase):
 
     def choices(self, settings=None, error=None):
         with (patch.object(models, 'configured_catalog', return_value=[self.default]),
+              patch.object(models, 'decision_catalogue', return_value=[]),
               patch.object(models, 'local_configuration', return_value={
                   'model':'gemma4:latest','base_url':'http://local:11434/v1'}, side_effect=error)):
             return models.category_model_options(settings or self.settings)
@@ -50,3 +51,14 @@ class CategoryModelTests(unittest.TestCase):
 
     def test_legacy_jobs_remain_readable(self):
         self.assertIsNone(models.load_category_snapshot(None, 'ollama/gemma4:latest'))
+
+    def test_saved_decisions_catalogue_is_offered_without_model_dispatch(self):
+        from harness.decision_models import DEFINITIONS
+        with patch.object(models,'configured_catalog',return_value=[]), patch.object(models,'local_configuration',return_value=None), patch.object(models,'decision_catalogue',return_value=list(DEFINITIONS)):
+            choices,_=models.category_model_options(self.settings)
+        self.assertEqual(len(choices),1)
+        choice=choices[0]; self.assertEqual(choice['provider'],'decisions')
+        self.assertIn('Decisions API',choice['label'])
+        snapshot=models.freeze_category_model(choice)
+        self.assertEqual(models.load_category_snapshot(snapshot,choice['model']),snapshot)
+        self.assertNotIn('secret',json.dumps(snapshot))

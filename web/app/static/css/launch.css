@@ -1,0 +1,154 @@
+/* New remediation: colored model and policy selectors (SoftwareX style, P0–P5). */
+.launch-selectors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+  padding: 16px 20px 4px;
+}
+.tier-card {
+  --tier-color: #2686c9;
+  --tier-fraction: 0;
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 16px 18px 14px;
+  border: 1px solid color-mix(in srgb, var(--tier-color) 35%, var(--ui-line));
+  border-radius: 14px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tier-color) 9%, var(--ui-surface)), var(--ui-surface) 70%);
+  transition: border-color .2s ease, background .2s ease;
+}
+.tier-legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--ui-muted);
+}
+.tier-heading {
+  clear: both;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.tier-heading[hidden], .tier-detail[hidden], [data-model-option][hidden] { display: none; }
+.tier-heading strong { display: block; font-size: 16px; font-weight: 650; color: var(--ui-ink); }
+.tier-heading small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ui-muted); }
+.tier-identity { display: flex; align-items: center; min-width: 0; }
+.tier-identity > span { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+.tier-key, .tier-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--tier-color);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: 2px;
+}
+.tier-tag { background: color-mix(in srgb, var(--tier-color) 16%, var(--ui-surface)); color: color-mix(in srgb, var(--tier-color) 70%, var(--ui-ink)); font-weight: 600; }
+.tier-position {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+}
+.tier-detail { min-height: 40px; margin: 6px 0 0; font-size: 13px; line-height: 1.45; color: var(--ui-muted); }
+
+/* The stops form a track whose filled part follows the selection. */
+.tier-stops {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  margin: 14px 4px 4px;
+  padding-bottom: 18px;
+}
+.tier-stops::before, .tier-stops::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  height: 4px;
+  border-radius: 4px;
+}
+.tier-stops::before { right: 9px; background: color-mix(in srgb, var(--ui-line) 80%, transparent); }
+.tier-stops::after { width: calc((100% - 18px) * var(--tier-fraction)); background: var(--tier-color); transition: width .2s ease, background .2s ease; }
+.tier-stops label {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  cursor: pointer;
+}
+.tier-stops input { position: absolute; opacity: 0; width: 22px; height: 22px; margin: 0; cursor: pointer; }
+.tier-dot {
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--ui-surface);
+  border-radius: 50%;
+  background: var(--stop-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--stop-color) 60%, var(--ui-line));
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.tier-stops label:hover .tier-dot { transform: scale(1.12); }
+.tier-stops input:checked + .tier-dot { transform: scale(1.25); box-shadow: 0 0 0 2px var(--stop-color), 0 2px 8px color-mix(in srgb, var(--stop-color) 45%, transparent); }
+.tier-stops input:focus-visible + .tier-dot { outline: 2px solid var(--ui-ink); outline-offset: 4px; }
+.tier-stop-label { position: absolute; top: 26px; font-size: 11.5px; font-weight: 600; color: var(--ui-muted); }
+.tier-stops input:checked ~ .tier-stop-label { color: var(--stop-color); }
+.tier-link { font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) {
+  .tier-card, .tier-dot, .tier-stops::after { transition: none; }
+}
+
+/* With P5 the heading becomes a notice and every dot is
+   shown alike: the pool the decision model chooses from. */
+#modelCard.is-adaptive .tier-heading, #modelCard.is-adaptive .tier-position { display: none; }
+#modelCard.is-adaptive { border-color: color-mix(in srgb, var(--adaptive-color, #c3486b) 40%, var(--ui-line)); }
+#modelCard.is-adaptive .tier-stops::after { width: calc(100% - 18px); background: color-mix(in srgb, var(--adaptive-color, #c3486b) 45%, var(--ui-line)); }
+#modelCard.is-adaptive .tier-stops input:checked + .tier-dot { transform: none; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-ink) 30%, var(--ui-line)); }
+#modelCard.is-adaptive .tier-stops input:checked ~ .tier-stop-label { color: var(--ui-muted); }
+#modelCard.is-adaptive .tier-stops label { cursor: default; }
+.tier-adaptive {
+  display: flex; align-items: center; gap: 12px; margin: 2px 0 4px; padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--adaptive-color) 40%, var(--ui-line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--adaptive-color) 7%, var(--ui-surface));
+  animation: tier-adaptive-in .2s ease;
+}
+.tier-adaptive[hidden] { display: none; }
+.tier-adaptive-key {
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--adaptive-color); color: #fff; font-weight: 700; font-size: .8rem;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--adaptive-color) 18%, transparent);
+}
+.tier-adaptive strong { display: block; color: var(--ui-ink); font-size: .9rem; }
+.tier-adaptive p { margin: 2px 0 0; color: var(--ui-muted); font-size: .78rem; line-height: 1.45; }
+.tier-adaptive-decider { white-space: nowrap; }
+.tier-adaptive-decider b { color: var(--ui-ink); font-weight: 600; }
+@keyframes tier-adaptive-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tier-adaptive { animation: none; } }
+
+/* Model names under the dots, as P0–P5 under the policy dots. */
+.tier-stops.has-model-labels { padding-bottom: 36px; }
+.tier-stop-model { display: grid; justify-items: center; width: max-content; max-width: 9.5rem; line-height: 1.2; text-align: center; }
+.tier-stop-model > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tier-stop-model small { font-size: 10px; font-weight: 500; color: var(--ui-muted); }
+.tier-stops label:first-child .tier-stop-model { left: 0; justify-items: start; text-align: left; }
+.tier-stops label:last-child .tier-stop-model { right: 0; justify-items: end; text-align: right; }
+
+/* A model color can be very light (e.g. Astra), so in the
+   model panel it marks the dots, the track and the faded card background (a thin
+   outline keeps a very light color visible); text and tag stay neutral. */
+#modelCard .tier-stops::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-ink) 14%, transparent); }
+#modelCard .tier-tag { background: color-mix(in srgb, var(--ui-blue) 10%, var(--ui-surface)); color: var(--ui-blue); }
+#modelCard .tier-stops input:checked ~ .tier-stop-label { color: var(--ui-ink); }
+#modelCard .tier-dot { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-ink) 30%, var(--ui-line)); }
+#modelCard .tier-stops input:checked + .tier-dot { box-shadow: 0 0 0 2px var(--stop-color), 0 0 0 3px color-mix(in srgb, var(--ui-ink) 18%, transparent), 0 2px 8px color-mix(in srgb, var(--stop-color) 45%, transparent); }

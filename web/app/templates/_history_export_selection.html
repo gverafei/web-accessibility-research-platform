@@ -1,5 +1,10 @@
-{% from '_portable_export.html' import export_icon %}
-<form id="remediationExportSelection" class="list-selection-actions" method="post" action="{{ url_for('remediation.export_runs') }}" data-history-selection=".remediation-history-table" data-busy-download>
-  <button class="btn btn-sm btn-primary" type="submit" data-history-export disabled title="{{ _('Export all selected runs, including those hidden by the filter.') }}">{{ export_icon() }}<span>{{ _('Export selected') }}</span><span data-history-selection-count aria-live="polite" hidden></span></button>
-  <label class="d-flex align-items-center mb-0" title="{{ _('Select all visible completed remediations') }}"><input class="form-check-input m-0" type="checkbox" data-history-select-all aria-label="{{ _('Select all visible completed remediations') }}"><span>{{ _('Select all') }}</span></label>
+{% from '_bulk_actions.html' import bulk_menu, bulk_icon_export, bulk_icon_delete with context %}
+<form id="remediationExportSelection" class="list-selection-actions" method="post" action="{{ url_for('remediation.export_runs') }}" data-history-selection=".remediation-history-table">
+  <label class="d-flex align-items-center mb-0" title="{{ _('Select all visible finished remediations') }}"><input class="form-check-input m-0" type="checkbox" data-history-select-all aria-label="{{ _('Select all visible finished remediations') }}"><span>{{ _('Select all') }}</span></label>
+  {{ bulk_menu([
+    {'label': _('Export data'), 'url': url_for('remediation.export_runs'), 'icon': bulk_icon_export, 'download': true},
+    {'label': _('Delete'), 'url': url_for('remediation.delete_runs'), 'icon': bulk_icon_delete, 'danger': true, 'divider': true,
+     'confirm': _('Delete %(count)s remediation run(s), their generated candidates and captures? This action cannot be undone.', count='%(count)s')},
+  ]) }}
 </form>
+<script src="{{ url_for('static', filename='js/history_views.js', v='20261005-before-paint') }}"></script>

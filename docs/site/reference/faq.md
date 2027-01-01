@@ -2,64 +2,56 @@
 
 ## Does evaluation use an LLM?
 
-No. Ordinary acquisition and Axe/Lighthouse evaluation use browser/testing tools. Remediation and optional URL categorization use the explicitly selected local or cloud model. WAVE is a separately configured optional API.
+Axe, IBM Equal Access and Lighthouse measurements do not. Remediation, optional URL categorization and optional visual verification of acquired pages use the selected local, cloud or decision model.
 
-## Is the highest model slider position always best?
+## What are projects?
 
-No. The order is an editable research configuration, not a benchmark. Model capability, reasoning, latency and actual charges depend on provider behavior and the task. Evaluate your choices with controlled experiments.
+Folders that keep the evaluations, remediations, comparisons and analytics of each study apart. The project is part of the address (`/p/<id>/`). A remediation run belongs to the project of its original page.
 
 ## Will another model be selected if mine fails?
 
-No silent model/provider substitution is permitted. The explicit frozen choice remains the experiment's identity. Diagnose the failure and make a new explicit choice for a new run if needed.
+Policies P1–P4 use the model you choose. Provider fallbacks are disabled. Under P5, a decision model picks the intervention policy; the repair model stays the selected one, possibly with a higher reasoning effort.
 
-## Do the intervention sliders change the score targets?
+## Do the policies change the score targets?
 
-No. They change the permitted repair/regeneration scope and its recipe. General settings define shared Axe/Lighthouse targets, frozen for each new run.
+No. P0–P5 change how the page may be repaired. Score targets are optional and off by default, and each run stores the ones it was given.
 
-## Do sliders change the money or time limit?
+## Are the limits per study or per page?
 
-No. **Configuration → General → Remediation targets → Resource limits per run**
-sets shared limits, initially US$0.25 and 360 seconds for each run, not for a whole
-study. Actual charges can differ between models and attempts. A call already in
-progress can finish beyond a continuation threshold; see [Remediation](../guide/remediation.md#shared-targets-and-resource-limits).
-
-## Why does “RAG enabled” not mean RAG used?
-
-Adaptive retrieval waits for measured findings in a later refinement. Relevant complete examples may be unavailable. Inspect actual activation and supplied evidence in the iteration trace.
+Per page. **New remediation** proposes US$2, 10 candidates and 900 seconds per URL. A call already in progress can finish beyond a threshold. See [settings](../technical/settings.md#targets-and-limits).
 
 ## Does RAG-ACT contain only 125 examples?
 
-No. The corpus has no fixed 125-case limit. Synchronization indexes approved
-W3C ACT cases with `passed` or `failed` outcomes, excluding `inapplicable` and
-unapproved cases. The upstream catalogue can therefore be larger than the local
-official count. Platform-authored examples are counted separately. See the
-current counts, provenance and stored HTML on **RAG-ACT** in the main sidebar.
-Retrieval sends only a bounded relevant subset to each refinement prompt.
+No. Synchronization indexes approved W3C ACT cases with `passed` or `failed` outcomes, excluding `inapplicable` and unapproved cases. See the current counts, provenance and stored HTML on **RAG-ACT** in the sidebar. Only a few relevant examples are sent with a request.
 
 ## Can I close a report or extension panel while it runs?
 
-The backend stores progress and runs independently. Closing the panel does not cancel acquisition or an already-created remediation. Return to the application/panel to inspect status; avoid submitting a duplicate request.
+Yes. The worker stores progress and runs independently. Use **Stop** on the run page to stop a remediation after the current candidate. Avoid submitting a duplicate request.
 
 ## Can the extension capture my logged-in page exactly?
 
-Not in this build. It submits the URL; A11yResearch performs its own visit without exporting tab cookies/session/live DOM. Authenticated or required interactive states may differ.
+No. It submits the URL; A11yResearch performs its own visit without the tab's cookies, session or live DOM. Authenticated or interactive states may differ.
+
+## Can I upload local HTML files?
+
+No. This version acquires live URLs and Tranco samples only.
 
 ## Are processing seconds the time on my clock?
 
-Recorded tool and run durations measure processing time. Elapsed wall time also reflects queue delays, overlapping work and reuse. Interrupted attempts have separate timing records when available.
+Recorded durations measure processing time. Elapsed wall time also includes queue delays, overlapping work and waiting for the evaluator.
 
 ## Can `.warp` migrate the whole installation?
 
-It exchanges evaluation evidence and supported dataset/artifact metadata. It is not a full database/configuration/remediation/vector-store backup. See [storage](../technical/storage.md).
+No. It exchanges evaluations and finished remediation runs. It is not a backup of the database, configuration or vector store. See [storage](../technical/storage.md).
 
 ## Does a sample represent the whole ranking?
 
-That depends on the sampling frame, design, eligibility/nonresponse and estimand. Ordinary report means describe the observed cohort. Population estimates need appropriate weights and uncertainty; no size alone guarantees equivalence.
+That depends on the sampling frame, design, eligibility, nonresponse and estimand. Report means describe the observed cohort. Population estimates need appropriate weights and uncertainty.
 
 ## Does GitHub Pages run A11yResearch?
 
-No. It hosts this static documentation. Run the Docker application separately. Provider keys, database contents and captures are not uploaded as site assets.
+No. It hosts this static documentation. Run the Docker application separately.
 
 ## Where do I ask for help?
 
-The repository's issue tracker accepts reproducible software issues. A source revision, affected workflow, sanitized error and environment/tool versions help diagnose the problem while keeping credentials and private captures confidential.
+The repository's issue tracker accepts reproducible software issues. Give the source revision, affected workflow, sanitized error and tool versions, without credentials or private captures.

@@ -1,9 +1,11 @@
 """Explicit classifier choices and secret-free configuration snapshots."""
 import hashlib
 import json
+import uuid
 
 from local_llm import local_configuration
 from remediation_model_choices import configured_catalog
+from harness.decision_models import catalogue as decision_catalogue, snapshot as decision_snapshot
 
 
 def category_model_options(settings):
@@ -27,6 +29,13 @@ def category_model_options(settings):
                 'base_url': settings.get('openrouter_base_url') or 'https://openrouter.ai/api/v1',
                 'reasoning_effort': default['reasoning_effort'],
                 'supported_parameters': default['supported_parameters']}})
+    for item in decision_catalogue(settings):
+        if item['enabled']:
+            choices.append({'id': item['id'], 'model': item['model'],
+                'label': item['label'] + ' · Decisions API', 'provider': 'decisions',
+                'is_default': False, 'enabled': bool(settings.get('openrouter_api_key')),
+                'config': {'definition': decision_snapshot(item),
+                    'base_url': settings.get('openrouter_base_url') or 'https://openrouter.ai/api/v1'}})
     return choices, local_error
 
 
@@ -34,6 +43,9 @@ def freeze_category_model(choice):
     snapshot = {'schema_version': 1, 'choice_id': choice['id'],
                 'model': choice['model'], 'provider': choice['provider'],
                 'config': choice['config']}
+    if choice['provider'] == 'decisions':
+        snapshot['config'] = {**snapshot['config'], 'job_id': uuid.uuid4().hex,
+                              'max_call_cost_usd': .25}
     snapshot['digest'] = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
     return snapshot
 
@@ -58,7 +70,7 @@ def load_category_snapshot(raw, model):
     payload = {key: value for key, value in snapshot.items() if key != 'digest'}
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     if (snapshot.get('schema_version') != 1 or snapshot.get('model') != model
-            or snapshot.get('provider') not in {'local', 'cloud'}
+            or snapshot.get('provider') not in {'local', 'cloud', 'decisions'}
             or snapshot.get('digest') != digest or not isinstance(snapshot.get('config'), dict)):
         raise ValueError('Invalid saved category model configuration.')
     return snapshot

@@ -28,9 +28,19 @@ class SkillCatalog:
     def __init__(self, path=MANIFEST):
         raw = Path(path).read_bytes()
         data = json.loads(raw)
+        self._load(data, hashlib.sha256(raw).hexdigest())
+
+    @classmethod
+    def from_data(cls, data):
+        instance = cls.__new__(cls)
+        raw = json.dumps(data, sort_keys=True, separators=(',', ':')).encode()
+        instance._load(data, hashlib.sha256(raw).hexdigest())
+        return instance
+
+    def _load(self, data, manifest_digest):
         if data.get('schema_version') != '1.0':
             raise ValueError('Unsupported remediation skill manifest schema')
-        self.manifest_sha256 = hashlib.sha256(raw).hexdigest()
+        self.manifest_sha256 = manifest_digest
         self.skills = {}
         for item in data.get('skills') or []:
             required = {'id','version','stages','steps','tools','instruction','sources'}

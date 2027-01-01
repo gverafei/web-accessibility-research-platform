@@ -1,0 +1,43 @@
+{# Every evaluated candidate next to the original, retained row marked. #}
+{% set retained_id = best.id if best else none %}
+<section class="remediation-candidates mb-4" aria-labelledby="candidatesHeading">
+  <h3 id="candidatesHeading" class="h5">{{ _('Evaluated candidates') }}</h3>
+  <p class="small text-muted">{{ _('Measurements of the original and of every evaluated candidate; the retained result is highlighted.') }}</p>
+  <div class="table-responsive"><table class="table table-sm research-table align-middle candidates-table mb-0">
+    <thead><tr>
+      <th scope="col">{{ _('Candidate') }}</th><th scope="col">{{ _('Strategy') }}</th><th scope="col">{{ _('Model') }}</th>
+      <th scope="col" class="text-end">Axe</th><th scope="col" class="text-end">IBM</th><th scope="col" class="text-end">{{ _('IBM status') }}</th>
+      <th scope="col" class="text-end">Lighthouse</th><th scope="col" class="text-end">{{ _('Content') }}</th><th scope="col" class="text-end">{{ _('Links') }}</th>
+      <th scope="col" class="text-end">{{ _('Images') }}</th><th scope="col" class="text-end">{{ _('DOM divergence') }}</th>
+      <th scope="col">{{ _('Technical validation') }}</th><th scope="col" class="text-end">{{ _('Cost') }}</th>
+    </tr></thead>
+    <tbody>
+      <tr class="candidates-original{% if not retained_id %} table-success candidates-retained{% endif %}">
+        <th scope="row">{{ _('Original') }}{% if not retained_id %} <span class="badge text-bg-success">{{ _('Retained') }}</span>{% endif %}</th>
+        <td>—</td><td>—</td>
+        <td class="text-end">{{ run.original_axe if run.original_axe is not none else '—' }}</td>
+        <td class="text-end">{{ run.original_ibm if run.original_ibm is not none else '—' }}</td>
+        <td class="text-end">{{ '%s%%'|format(run.original_ibm_score) if run.original_ibm_score is not none else '—' }}</td>
+        <td class="text-end">{{ run.original_lighthouse if run.original_lighthouse is not none else '—' }}</td>
+        <td class="text-end">100%</td><td class="text-end">100%</td><td class="text-end">100%</td><td class="text-end">0%</td><td>—</td><td class="text-end">—</td>
+      </tr>
+      {% for item in iterations %}{% set kept = item.strategy.content_retention if item.strategy else none %}{% set is_retained = item.id == retained_id %}
+      <tr{% if is_retained %} class="table-success candidates-retained" aria-current="true"{% endif %}>
+        <th scope="row"><a href="#iteration-{{ item.id }}">{{ item.display_iteration_number or item.iteration_number }}</a>{% if is_retained %} <span class="badge text-bg-success">{{ _('Retained') }}</span>{% endif %}</th>
+        <td>{{ run.execution_route.labels.get(item.id) if run.execution_route and run.execution_route.labels.get(item.id) else (item.strategy.assigned_level if item.strategy else '—') }}</td>
+        <td><small>{{ item.generator_model or '—' }}</small></td>
+        <td class="text-end">{{ item.axe_violations if item.axe_violations is not none else '—' }}</td>
+        <td class="text-end">{{ item.ibm_violations if item.ibm_violations is not none else '—' }}</td>
+        <td class="text-end">{{ '%s%%'|format(item.ibm_score) if item.ibm_score is not none else '—' }}</td>
+        <td class="text-end">{{ item.lighthouse_score if item.lighthouse_score is not none else '—' }}</td>
+        <td class="text-end">{{ '%g%%'|format(kept.text_percent) if kept and kept.text_percent is not none else '—' }}</td>
+        <td class="text-end">{{ '%g%%'|format(kept.links_percent) if kept and kept.links_percent is not none else '—' }}</td>
+        <td class="text-end">{{ '%g%%'|format(kept.images_percent) if kept and kept.images_percent is not none else '—' }}</td>
+        <td class="text-end">{{ '%g%%'|format(item.dom_distance) if item.dom_distance is not none else '—' }}</td>
+        <td><small>{{ _(item.technical_status) if item.technical_status else '—' }}</small></td>
+        <td class="text-end">{{ '$%.4f'|format(item.cost_usd) if item.cost_usd is not none else '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</section>

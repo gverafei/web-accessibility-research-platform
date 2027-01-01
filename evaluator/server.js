@@ -1,16 +1,23 @@
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const { execSync } = require("child_process");
 
 const { loadPolicy } = require("./run_axe");
 const { runAxeIsolated: runAxe } = require("./run_axe_isolated");
 const { runLighthouse } = require("./run_lighthouse");
-const { runWave } = require("./run_wave");
 const { safeFileName } = require("./file_names");
 
 const app = express();
 app.use(express.json({ limit: "20mb" }));
+// Screen size chosen per acquisition; every endpoint measures inside that scope.
+app.use((req, res, next) => {
+  const profile = require('./desktop_profile');
+  try { profile.viewportKey(req.body && req.body.viewport); profile.identityKey(req.body && req.body.browser_identity); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
+  return profile.withViewport(req.body && req.body.viewport, next, req.body && req.body.browser_identity);
+});
 
 const RESULTS_DIR = "/results/raw";
 
@@ -30,17 +37,24 @@ function getCommandOutput(command) {
 
 function getPackageVersion(packageName) {
   try {
-    const output = execSync(`npm list ${packageName} --depth=0 --json`, {
-      encoding: "utf-8"
-    });
-    const parsed = JSON.parse(output);
-    return parsed.dependencies?.[packageName]?.version || "unknown";
+    // Read installed metadata without a runtime package manager. Start at the
+    // module entry point because some packages do not export package.json.
+    let directory = path.dirname(require.resolve(packageName));
+    while (directory !== path.dirname(directory)) {
+      const manifest = path.join(directory, "package.json");
+      if (fs.existsSync(manifest)) {
+        const installed = JSON.parse(fs.readFileSync(manifest, "utf-8"));
+        if (installed.name === packageName) return installed.version || "unknown";
+      }
+      directory = path.dirname(directory);
+    }
+    return "unknown";
   } catch {
     return "unknown";
   }
 }
 
-function getEnvironmentMetadata(executionSeconds, includeWave, axeStandard, axeIncludeBestPractices, runtimeConfig = {}) {
+function getEnvironmentMetadata(executionSeconds, axeStandard, axeIncludeBestPractices, runtimeConfig = {}) {
   const policy = loadPolicy(runtimeConfig);
   return {
     docker_web_image: process.env.DOCKER_WEB_IMAGE || "local-build",
@@ -48,22 +62,21 @@ function getEnvironmentMetadata(executionSeconds, includeWave, axeStandard, axeI
     python_version: null,
     node_version: getCommandOutput("node --version"),
     chromium_version: getCommandOutput("chromium --version"),
+    cjk_font_package: getCommandOutput("apk info -v font-noto-cjk"),
     axe_version: getPackageVersion("@axe-core/playwright"),
+    axe_name_guard: require('./axe_name_guard').provenance(),
+    ibm_equal_access: require('./ibm_equal_access').ENGINE_VERSION,
     axe_standard: axeStandard,
     axe_include_best_practices: axeIncludeBestPractices,
     axe_counting_mode: "issue_instances",
     app_timezone: runtimeConfig.app_timezone || process.env.APP_TIMEZONE || "UTC",
     lighthouse_version: getPackageVersion("lighthouse"),
+    desktop_profile:require('./desktop_profile').VERSION,
+    viewport:{...require('./desktop_profile').viewport},
+    form_factor:'desktop',
     openai_model: null,
     llm_provider: null,
     llm_model: null,
-    wave_api_version: includeWave ? "3.1" : null,
-    wave_report_type: includeWave
-      ? Number.parseInt(runtimeConfig.wave_report_type ?? process.env.WAVE_REPORT_TYPE ?? "2", 10)
-      : null,
-    wave_eval_delay_ms: includeWave
-      ? Number.parseInt(runtimeConfig.wave_eval_delay_ms ?? process.env.WAVE_EVAL_DELAY_MS ?? "2000", 10)
-      : null,
     page_load_timeout_ms: policy.page_load_timeout_ms,
     network_idle_timeout_ms: policy.network_idle_timeout_ms,
     page_settle_delay_ms: policy.page_settle_delay_ms,
@@ -73,17 +86,50 @@ function getEnvironmentMetadata(executionSeconds, includeWave, axeStandard, axeI
     scroll_step_px: policy.scroll_step_px,
     scroll_delay_ms: policy.scroll_delay_ms,
     max_scroll_steps: policy.max_scroll_steps,
-    evaluator_concurrency: "axe+lighthouse+wave per URL; Axe/Lighthouse isolated process supervision v1",
+    evaluator_concurrency: "axe+lighthouse per URL; Axe/Lighthouse isolated process supervision v1",
     execution_seconds: executionSeconds
   };
 }
 
 app.get("/health", (req, res) => {
+  const source_files = Object.fromEntries(fs.readdirSync(__dirname).filter(name => name.endsWith('.js')).sort()
+    .map(name => [name, crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname,name))).digest('hex')]));
+  const environment=getEnvironmentMetadata(0,'wcag22aa',false);
+  delete environment.execution_seconds;
   res.json({
     status: "ok",
     service: "accessibility-evaluator",
-    axe_version: getPackageVersion("@axe-core/playwright")
+    axe_version: getPackageVersion("@axe-core/playwright"),
+    runtime: {source_files, environment, html_validator_version:getPackageVersion('html-validate')}
   });
+});
+
+app.post('/harness/capture', async (req,res) => {
+  try { const {capture} = require('./harness_evidence'); res.json(await capture(req.body.url, RESULTS_DIR)); }
+  catch(error) { res.status(422).json(require('./harness_evidence').captureFailure(error)); }
+});
+app.post('/harness/origin-snapshot', async (req,res) => {
+  const directory=path.join(RESULTS_DIR,'origin_'+crypto.randomUUID());
+  try {
+    const {isolated}=require('./origin_snapshot');
+    const item=await isolated(req.body.manifest_path,directory);
+    res.json({results:[item],environment:{
+      ...getEnvironmentMetadata(0,req.body.axe_standard || 'wcag22aa',false),
+      evaluator_concurrency:'Sequential capture, Axe and Lighthouse snapshot in one original-origin document',
+      lighthouse_mode:'snapshot',viewport_width:require('./desktop_profile').viewport.width,viewport_height:require('./desktop_profile').viewport.height,
+      transport_version:require('./origin_snapshot').VERSION,
+      phase_evidence_version:require('./phase_evidence').VERSION}});
+  } catch(error) {
+    let instrumentStage;try{instrumentStage=JSON.parse(fs.readFileSync(path.join(directory,'instrument-stage.json'),'utf8'));}catch{}
+    let settlement;try{settlement=JSON.parse(fs.readFileSync(path.join(directory,'resource-settlement.json'),'utf8'));}catch{}
+    let documentChange;try{documentChange=JSON.parse(fs.readFileSync(path.join(directory,'supplement-document-change.json'),'utf8'));}catch{}
+    res.status(422).json({error:error.message,failure_kind:'transport_error',instrument_stage:instrumentStage,resource_settlement:settlement,supplement_document_change:documentChange});
+  }
+});
+
+app.post('/harness/validate', async (req,res) => {
+  try { const {validateDocument} = require('./harness_evidence'); res.json(await validateDocument(req.body.document)); }
+  catch(error) { res.status(422).json({error:error.message}); }
 });
 
 app.post("/evaluate", async (req, res) => {
@@ -91,12 +137,11 @@ app.post("/evaluate", async (req, res) => {
   const {
     experiment_id,
     urls,
-    include_wave = false,
     axe_standard = "wcag22aa",
     axe_include_best_practices = false,
     runtime_config = {},
     quality_policy = {}
-  } = req.body;
+  } = req.body ?? {};
 
   if (!experiment_id || !Array.isArray(urls) || urls.length === 0) {
     return res.status(400).json({
@@ -120,33 +165,35 @@ app.post("/evaluate", async (req, res) => {
     const screenshotPath = path.join(experimentDir, `${fileBase}_page.jpg`);
 
     try {
-      const skippedWave = {
-        status: "skipped",
-        error: null,
-        report_type: null,
-        credits_used: 0,
-        cost_usd: 0,
-        summary: {
-          errors: 0, contrast_errors: 0, alerts: 0, features: 0,
-          structure: 0, aria: 0, aim_score: null, total_elements: 0
-        },
-        raw: null
-      };
-      const [axeOutcome, lighthouseOutcome, waveOutcome] = await Promise.allSettled([
-        runAxe(url, screenshotPath, {
+      const sameDocument=quality_policy.require_complete_evidence===true&&!url.startsWith('http://dataset-server:8080/');
+      const axeWork=runAxe(url, screenshotPath, {
           standard: axe_standard,
           includeBestPractices: true,
           runtimeConfig: runtime_config,
-          qualityPolicy: quality_policy
-        }),
-        runLighthouse(url),
-        include_wave === true ? runWave(url, runtime_config) : Promise.resolve(skippedWave)
+          qualityPolicy: quality_policy,
+          lighthouseSnapshot:sameDocument
+        });
+      const [axeOutcome, lighthouseOutcome] = await Promise.allSettled([
+        axeWork,
+        sameDocument?axeWork.then(value=>value.lighthouse_result):runLighthouse(url)
       ]);
+
+      // Kept as evidence by keep_blocked_pages: the page failed, but its capture is stored.
+      if (axeOutcome.value?.blocked) {
+        const {blocked, html, response_html, ...evidence} = axeOutcome.value;
+        const sourcePath = path.join(experimentDir, `${fileBase}_source.html`);
+        const responsePath = response_html ? path.join(experimentDir, `${fileBase}_response.html`) : null;
+        fs.writeFileSync(sourcePath, html, "utf-8");
+        if (responsePath) fs.writeFileSync(responsePath, response_html, "utf-8");
+        results.push({url, status: "failed", ...require('./harness_evidence').captureFailure(new Error(blocked)), ...evidence,
+          source_snapshot_path: sourcePath, response_source_path: responsePath, execution_seconds: (Date.now() - itemStart) / 1000});
+        continue;
+      }
 
       if (axeOutcome.status === "rejected" || lighthouseOutcome.status === "rejected") {
         const failures = [];
         if (axeOutcome.status === "rejected") failures.push(`Axe: ${axeOutcome.reason.message}`);
-        if (lighthouseOutcome.status === "rejected") failures.push(`Lighthouse: ${lighthouseOutcome.reason.message}`);
+        if (lighthouseOutcome.status === "rejected"&&!(sameDocument&&axeOutcome.status==='rejected')) failures.push(`Lighthouse: ${lighthouseOutcome.reason.message}`);
         throw new Error(failures.join(" | "));
       }
 
@@ -163,23 +210,11 @@ app.post("/evaluate", async (req, res) => {
         : null;
 
       fs.writeFileSync(axePath, JSON.stringify(axeResult.raw, null, 2), "utf-8");
+      const ibmPath = axeResult.ibm?.raw ? path.join(experimentDir, `${fileBase}_ibm.json`) : null;
+      if (ibmPath) fs.writeFileSync(ibmPath, JSON.stringify(axeResult.ibm.raw), "utf-8");
       fs.writeFileSync(lighthousePath, JSON.stringify(lighthouseResult.raw, null, 2), "utf-8");
       fs.writeFileSync(sourceSnapshotPath, axeResult.html, "utf-8");
       if (responseSourcePath) fs.writeFileSync(responseSourcePath, axeResult.response_html, "utf-8");
-
-      let waveResult = waveOutcome.status === "fulfilled"
-        ? waveOutcome.value
-        : { ...skippedWave, status: "failed", error: waveOutcome.reason.message };
-      let wavePath = null;
-
-      if (waveResult.raw) {
-        wavePath = path.join(experimentDir, `${fileBase}_wave.json`);
-        fs.writeFileSync(
-          wavePath,
-          JSON.stringify(waveResult.raw, null, 2),
-          "utf-8"
-        );
-      }
 
       const executionSeconds = (Date.now() - itemStart) / 1000;
 
@@ -218,33 +253,19 @@ app.post("/evaluate", async (req, res) => {
           wcag_needs_review: axeResult.summary.wcag_needs_review,
           raw_path: axePath
         },
+        ibm: axeResult.ibm ? {...axeResult.ibm.summary, raw_path: ibmPath} : null,
         lighthouse: {
           accessibility_score: lighthouseResult.summary.accessibility_score,
           raw_path: lighthousePath
         },
-        wave: {
-          status: waveResult.status,
-          report_type: waveResult.report_type,
-          errors: waveResult.summary.errors,
-          contrast_errors: waveResult.summary.contrast_errors,
-          alerts: waveResult.summary.alerts,
-          features: waveResult.summary.features,
-          structure: waveResult.summary.structure,
-          aria: waveResult.summary.aria,
-          aim_score: waveResult.summary.aim_score,
-          total_elements: waveResult.summary.total_elements,
-          credits_used: waveResult.credits_used || 0,
-          cost_usd: waveResult.cost_usd || 0,
-          raw_path: wavePath,
-          error: waveResult.error
-        }
+
       });
 
     } catch (error) {
       results.push({
         url,
         status: "failed",
-        error: error.message,
+        ...require('./harness_evidence').captureFailure(error),
         execution_seconds: (Date.now() - itemStart) / 1000
       });
     }
@@ -255,13 +276,14 @@ app.post("/evaluate", async (req, res) => {
   res.json({
     experiment_id,
     status: "completed",
-    environment: getEnvironmentMetadata(
+    environment: {...getEnvironmentMetadata(
       totalExecutionSeconds,
-      include_wave === true,
       axe_standard,
       true,
       runtime_config
-    ),
+    ),...(quality_policy.require_complete_evidence===true&&urls.every(url=>!url.startsWith('http://dataset-server:8080/'))?{
+      lighthouse_mode:'snapshot',evaluator_concurrency:'Sequential native capture, Axe and Lighthouse snapshot in one acquired desktop document; isolated process supervision'
+    }:{lighthouse_mode:'navigation'})},
     results
   });
 });

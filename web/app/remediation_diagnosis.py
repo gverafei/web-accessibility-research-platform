@@ -1,8 +1,8 @@
-"""Mandatory, bounded pre-patch diagnosis; recommendations are never a gate."""
+"""Conditional, bounded pre-patch diagnosis; recommendations are never a gate."""
 import json
 from bs4 import BeautifulSoup
 
-VERSION='grounded-pre-patch-diagnosis-v1'
+VERSION='grounded-pre-patch-diagnosis-v2'
 SPECIALTIES={'semantics','visual','media','interaction'}
 
 
@@ -34,8 +34,8 @@ def diagnosis_prompt(context, axe, lighthouse, feedback, approach, regeneration=
             'Do not infer missing content from an abbreviated context. Do not claim to have executed a browser or screen reader. '
             'Intervention policy: '+approach.instruction+'\n'
             +('The architecture is the regenerated page; preserve its selected design base and restore source omissions locally. ' if regeneration else 'Keep original design, tasks and resources. ')
-            +'Return JSON {"summary":"short diagnosis", "findings":[{"specialty":"semantics|visual|media|interaction",'
-            '"selector":"exact existing CSS selector","rule":"measured Axe rule or empty",'
+            +'Write the rationale and every explanatory field in English; keep page text, labels and alternatives in the language of the page. '+'Return JSON {"summary":"short diagnosis", "findings":[{"specialty":"semantics|visual|media|interaction",'
+            '"selector":"exact existing CSS selector","rule":"measured Axe or ibm: rule, or empty",'
             '"evidence":"exact short quote from the matched element or measured finding",'
             '"recommendation":"specific repair permitted by this intervention policy"}]}. '
             'At most 6 findings. Use an empty array when no supported actionable diagnosis exists. '
@@ -68,3 +68,17 @@ def grounded_diagnosis(proposal, document, axe):
             'findings':accepted,'rejected':rejected,'status':'completed',
             'additional_findings_omitted':max(0,len(proposal['findings'])-6),
             'acceptance_gate':False,'limitations':'Static/model diagnosis; not runtime or screen-reader verification'}
+
+
+DIAGNOSIS_OUTPUT_TOKENS = 8192
+
+
+def advisory_diagnosis_call(call):
+    """A truncated advisory response cannot veto generation from measured evidence."""
+    from harness.contracts import ModelOutputIncomplete
+    try:
+        return call()
+    except ModelOutputIncomplete as error:
+        if error.reason != 'length':
+            raise
+        return (None, *error.usage)

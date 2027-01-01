@@ -1,11 +1,12 @@
 {% extends "base.html" %}
-{% block title %}{{ _("Import experiment") }}{% endblock %}
+{% block title %}{{ _("Import evaluation") }}{% endblock %}
 {% block content %}
-<header class="app-page-heading"><h1>{{ _("Import experiment") }}</h1><p>{{ _('Import evaluation or remediation .warp packages with their frozen evidence and histories, without new execution. To combine stored evaluations, use Combine evaluations.') }}</p></header>
+<header class="app-page-heading platform-heading"><h1>{{ _("Import evaluation") }}</h1><p>{{ _('Import evaluation or remediation .warp packages with their frozen evidence and histories, without new execution. To combine stored evaluations, use Combine evaluations.') }}</p>{% include '_project_note.html' %}</header>
 
 <section class="card shadow-sm">
     <div class="card-body p-4">
         <form method="post" enctype="multipart/form-data" class="row g-4">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="col-12">
                 <label class="form-label" for="experiment_file">{{ _("Portable experiment file") }}</label>
                 <input class="form-control" type="file" id="experiment_file" name="experiment_file" accept=".warp,application/octet-stream" required>

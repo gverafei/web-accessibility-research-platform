@@ -36,14 +36,25 @@ class FrameworkKnowledgeTests(unittest.TestCase):
         self.assertEqual(context['mode'],'fragmented')
         self.assertEqual(context['counts']['images'],1)
         self.assertEqual(len(inventory['document_text']),180001)
-        with self.assertRaises(ValueError):
-            serialize_reconstruction_inventory(inventory)
+        self.assertEqual(json.loads(serialize_reconstruction_inventory(inventory)),inventory)
 
     def test_media_evidence_includes_backgrounds_not_script_strings(self):
         urls=observed_document_media('<div style="background-image:url(/hero.jpg)"></div><script>const unused="https://test/unused.jpg"</script>',"https://example.test/")
         self.assertEqual(urls,{"https://example.test/hero.jpg"})
         result=rendered_media_retention('<img src="/hero.jpg">','<div style="background:url(/hero.jpg)"></div>',"https://example.test/")
         self.assertEqual(result["dynamic_images_percent"],100)
+
+    def test_current_rendered_measurement_credits_stylesheet_assets_with_same_source_denominator(self):
+        source='<img src="/hero.jpg"><img src="/other.jpg">'
+        candidate='<style>.hero {background-image:url("/hero.jpg")}</style><div class="hero"></div><script>const unused="/other.jpg"</script>'
+        legacy=rendered_media_retention(source,candidate,'https://example.test/')
+        current=rendered_media_retention(source,candidate,'https://example.test/',image_asset_equivalence=True)
+        self.assertEqual(legacy['dynamic_images_required'],2)
+        self.assertEqual(current['dynamic_images_required'],2)
+        self.assertEqual(legacy['dynamic_images_percent'],0)
+        self.assertEqual(current['dynamic_images_percent'],50)
+        self.assertEqual(current['dynamic_images_retained'],1)
+        self.assertIn('not visual equivalence',current['dynamic_image_measurement'])
 
     def test_standalone_skip_link_does_not_navigate_back_to_original(self):
         html=standalone_reconstruction('<base href="https://example.test/page/"><a href="https://example.test/page/#main">Skip</a><img src="/hero.jpg"><main id="main"></main>',"https://example.test/page/")

@@ -12,8 +12,8 @@ async function finish({candidateUrl='http://localhost/api/browser-extension/requ
     fetch:async url=>url===candidateUrl?{ok:!candidateError,status:404,text:async()=>'<html><body>Stored</body></html>'}:
       {ok:true,json:async()=>({id:3,status:'accepted',candidate_url:candidateUrl})},
     chrome:{runtime:{onInstalled:{addListener(){}},onMessage:{addListener(){}},onStartup:{addListener(){}}},
-      storage:{local:{get:async()=>({activeRequestId:3,runTabId:9,runUrl:'https://example.org/',candidateView,locale:'en'}),
-        set:async value=>{if(value.lastCompletion)completion=value.lastCompletion;},remove:async()=>{}}},
+      storage:{local:{get:async()=>({'tab:9':{activeRequestId:3,runUrl:'https://example.org/',candidateView},locale:'en'}),
+        set:async value=>{if(value['tab:9']?.lastCompletion)completion=value['tab:9'].lastCompletion;},remove:async()=>{}}},
       tabs:{get:async()=>({url:tabUrl}),update:async(id,value)=>{
         updates.push({id,...value});}},
       scripting:{executeScript:async value=>{injections.push(value);if(injectionError)throw new Error('Tab closed');}},
@@ -21,8 +21,8 @@ async function finish({candidateUrl='http://localhost/api/browser-extension/requ
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../results.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../injection.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../service-worker.js'),'utf8')
-    .replace(/trackActiveRequest\(\);\s*$/,''),context);
-  await vm.runInContext('finishRequest(3)',context);
+    .replace(/trackActiveRequests\(\);\s*$/,''),context);
+  await vm.runInContext('finishRequest(9)',context);
   return {completion,updates,injections};
 }
 

@@ -1,61 +1,46 @@
 # Models and reasoning
 
-A11yResearch keeps the model catalogue editable so a researcher can adopt a new model without changing the application or extension source. Model discovery reads provider metadata; it does not generate content or replace models in existing experiments.
+The **Models** page keeps an editable model catalogue, so a researcher can adopt a new model without changing the source code. Discovery reads provider metadata; it does not generate content or change existing runs.
 
 ## Fresh-install defaults
 
-The bundled catalogue lives in `web/app/remediation_model_choices.py`, in `default_catalog()`. A saved catalogue takes precedence; an application update does not overwrite a researcher's choices.
+The bundled catalogue is `default_catalog()` in `web/app/remediation_model_choices.py`. A saved catalogue takes precedence.
 
-| Choice | Explicit model identifier | Reasoning setting |
+| Choice | Model identifier | Reasoning |
 | --- | --- | --- |
-| Llama 4 Maverick | `meta-llama/llama-4-maverick` | Unspecified |
-| Qwen3 Coder Plus | `qwen/qwen3-coder-plus` | Unspecified |
-| GPT-6 Luna — default | `openai/gpt-6-luna` | Light (`low`) |
-| Gemini 3.8 Flash | `google/gemini-3.8-flash` | High |
+| GPT-6 Luna (default) | `openai/gpt-6-luna` | Light (`low`) |
 | GPT-6 Luna | `openai/gpt-6-luna` | High |
 | GPT-6.1 Sol | `openai/gpt-6.1-sol` | Light (`low`) |
-| GPT-6 Astra | `openai/gpt-6-astra` | Light (`low`) |
-| Claude Opus 5.5 | `anthropic/claude-opus-5.5` | Light (`low`) |
-
-These defaults are editable. OpenRouter discovery provides current availability and capability metadata for configuring a choice.
 
 ## Add a model from OpenRouter
 
-1. Open **Configuration → Model catalogue**.
-2. Use the OpenRouter discovery control to load the live metadata list.
-3. Search by its provider/name and add the desired model.
-4. Review the display name, color, reasoning and capability fields.
+1. Open **Models** and the **Generative models** tab.
+2. Select **Add model from OpenRouter** to load the provider list.
+3. Search by name, provider or model ID and add the model.
+4. Review the label, color, reasoning and capability fields.
 5. Reorder or disable choices and choose one enabled default.
-6. Click **Save model catalogue**.
+6. Select **Save model catalogue**.
 
-The web and extension sliders display enabled choices in the saved order. Provider icons follow the provider family, with a generic icon for providers outside the bundled icon set.
+The web and extension sliders show the enabled choices in the saved order.
 
-## Future models and manual identifiers
+A choice must have an explicit provider-qualified identifier, such as `provider/model-name`, and known metadata showing text input, JSON responses and an output limit. Each choice has its own ID, so one model can appear with different reasoning settings. The catalogue holds 1–32 choices, at least one enabled and at most one default. Router aliases, Ollama aliases and decision models are rejected here.
 
-Models can also be added manually using their **exact provider-qualified identifier** from OpenRouter. Identifiers follow the form `provider/model-name`; discovery is a convenient way to obtain the ID and supported capabilities together.
+## Decision models
 
-Each choice has its own unique ID. That permits the same model with different reasoning settings, as in Luna Light and High. The catalogue accepts 1–32 choices, at least one enabled choice, and at most one enabled default. Router aliases and local Ollama aliases are not accepted as cloud catalogue entries.
+The **Decision models** tab lists the models that select the next P5 action and review categories. The defaults are `openai/gpt-6-luna-decisions` (enabled, default) and `typesafe/jev-1.13` (disabled). Exactly one enabled model is the default.
 
 ## Capabilities
 
-Catalogue metadata describes image input, temperature support, reasoning support, context length and output limits when available. Discovery records its source and time. A11yResearch uses these fields to prepare requests compatible with the selected model.
+Metadata describes image input, temperature support, reasoning support, context length, output limits and pricing when available. Capture verification by screenshot needs a model with image input.
 
-“Light” maps to provider effort `low`. Reasoning settings do not select a separate model ID. Higher effort can change token consumption and duration even without a different listed per-token price. A11yResearch records actual usage/charges instead of presenting a price estimate as a stable property of a slider position.
+“Light” maps to provider effort `low`. Reasoning settings do not select a different model ID. Higher effort can use more tokens and time at the same per-token price.
 
-## Frozen selection and failure
+## Frozen selection
 
-At submission, `frozen_model_configuration()` in `web/app/remediation_model_choices.py` saves the choice and its SHA-256 digest. The run continues with that configuration after later catalogue edits. Provider failures appear in its report; model changes are selected when creating a new run.
-
-Catalogue updates apply to new runs. Existing runs retain their original model and reasoning settings, including choices subsequently retired by the provider.
+At submission, `frozen_model_configuration()` saves the choice and its SHA-256 digest. The run keeps that model and reasoning after later catalogue edits. The one exception is the display color: a color edited in **Models** also applies to earlier runs of the same choice.
 
 ## Local models
 
-Configure an installed Ollama model under General settings. Local choices are managed separately from OpenRouter discovery. A context-capacity error appears in the run report with the selected local model's details. See [Configuration](configuration.md) and [Troubleshooting](../reference/troubleshooting.md).
+The **Local LLM (Ollama)** tab stores a server address and an installed model. **Refresh installed models** reads the installed models without generating content; then select **Save model settings**. The server must be reachable from the containers, for example `http://host.docker.internal:11434`. Clear both fields to disable it.
 
-With an empty server field, **Refresh installed models** uses the suggested Docker host address and puts it visibly in the field. This single action verifies connectivity and discovers models: choose one and save Configuration to enable it in remediation. It never generates content or saves a model automatically.
-
-[Automatic categorization](manage-urls.md) offers the local model saved in
-Configuration, also used for the local remediation slider option.
-Its cloud option follows the model catalogue's **Default** entry, including its
-reasoning setting. Clearing both Ollama fields disables local categorization as well
-as the local remediation option.
+The local model can be used for [URL categorization](manage-urls.md). It is not offered in the **New remediation** model slider. See [Configuration](configuration.md) and [Troubleshooting](../reference/troubleshooting.md).

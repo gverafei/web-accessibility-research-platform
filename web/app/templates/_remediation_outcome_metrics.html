@@ -1,0 +1,41 @@
+{# Remediation outcome indicators over all runs, shown on the dashboard. #}
+{% from "_summary_metric.html" import metric, ranking_metric %}
+<div class="metric-grid summary-metrics remediation-summary-stats remediation-outcome-metrics"><article class="research-metric">
+    <span>{{ _("Global Axe improvement") }}</span>
+    <strong>{{ (summary.axe_improvement_percent|round(1)) if summary.axe_improvement_percent is defined and summary.axe_improvement_percent is not none else '—' }}{% if summary.axe_improvement_percent is not none %}%{% endif %}</strong>
+    <small>{{ summary.axe_original_total|round|int }} → {{ summary.axe_remediated_total|round|int }} {{ _("issues") }} · {{ summary.axe_removed_total|round|int }} {{ _("removed") }}</small>
+</article>
+{% if summary.ibm_runs %}<article class="research-metric">
+    <span>{{ _("Global IBM improvement") }}</span>
+    <strong>{{ (summary.ibm_improvement_percent|round(1)) if summary.ibm_improvement_percent is not none else '—' }}{% if summary.ibm_improvement_percent is not none %}%{% endif %}</strong>
+    <small>{{ summary.ibm_original_total|round|int }} → {{ summary.ibm_remediated_total|round|int }} {{ _("violations") }} · {{ summary.ibm_runs }} {{ _("runs measured") }}</small>
+</article>{% endif %}
+<article class="research-metric">
+    <span>{{ _("Global Lighthouse improvement") }}</span>
+    <strong>{{ (summary.lighthouse_headroom_percent|round(1)) if summary.lighthouse_headroom_percent is defined and summary.lighthouse_headroom_percent is not none else '—' }}{% if summary.lighthouse_headroom_percent is not none %}%{% endif %}</strong>
+    <small title="{{ _('Available score gap recovered across evaluated runs') }}">{{ _("Gap recovered") }} · {{ '%+.1f'|format(summary.average_lighthouse_gain) if summary.average_lighthouse_gain is defined and summary.average_lighthouse_gain is not none else '—' }} {{ _("points average") }}</small>
+</article>
+<article class="research-metric">
+    <span>{{ _("Preservation outcomes") }}</span>
+    <strong>{{ (summary.average_retention|round(1)) if summary.average_retention is defined and summary.average_retention is not none else '—' }}{% if summary.average_retention is not none %}%{% endif %}</strong>
+    <small>{{ _("Words") }} · {{ _("Links") }} · {{ _("Images") }}</small>
+</article>
+</div>
+<div class="metric-grid summary-metrics remediation-outcome-rankings"><div class="metric-ranking-group metric-ranking-strategies">
+{% for label, ranking, unit in [
+    (_("Best strategy · Axe reduction"), summary.strategy_reducers.reduction, '%'),
+    (_("Best strategy · issues/USD"), summary.strategy_reducers.value, _("issues/USD")),
+    (_("Best strategy · content retention"), summary.strategy_reducers.content, '%')
+] %}
+{{ ranking_metric(label, ranking, unit, _('Average content retention; ties favor greater Axe reduction, then lower average cost.') if ranking is sameas summary.strategy_reducers.content else _('Measured runs P0–P5, grouped by run strategy. n is the number of runs in each group.')) }}
+{% endfor %}
+</div>
+<div class="metric-ranking-group metric-ranking-models">
+{% for label, ranking, unit, digits in [
+    (_("Best model · Axe issues removed"), summary.model_reducers.reduction, '', 0),
+    (_("Best model · issues/USD"), summary.model_reducers.value, _("issues/USD"), 1)
+] %}
+{{ ranking_metric(label, ranking, unit, _('Fixed-strategy runs P0–P4: net Axe issues removed divided by recorded cost, including regressions.') if unit else _('Fixed-strategy runs P0–P4: total net Axe issues removed. n is the number of runs.'), digits) }}
+{% endfor %}
+</div>
+</div>

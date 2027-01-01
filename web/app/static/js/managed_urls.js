@@ -64,7 +64,7 @@
   });
   const endpoint = (url, id) => url.replace('/0/', '/' + id + '/');
   async function save(url, payload) {
-    const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json'}, body: JSON.stringify(payload)});
+    const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || ''}, body: JSON.stringify(payload)});
     if (!response.ok) throw new Error(config.loadError);
     const data = await response.json(); return data;
   }

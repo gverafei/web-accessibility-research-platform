@@ -1,6 +1,6 @@
 # Agentic remediation runtime
 
-A11yResearch coordinates model-assisted diagnosis/generation with typed tools and deterministic controls. Its versioned remediation procedures are defined in `web/app/agent_skills/manifest.json` and loaded by the application at runtime.
+A11yResearch coordinates model-assisted diagnosis and generation with typed tools and deterministic controls. Remediation procedures are versioned skill manifests in `web/app/agent_skills/`. The current policies load `manifest-four-fixed-v3.json`.
 
 ## State machine
 
@@ -9,37 +9,37 @@ flowchart LR
   I[init] --> A[acquire]
   A --> T[transform]
   T --> P[prompt]
+  T --> C[complete]
   P --> G[generate]
   G --> E[evaluate]
+  G --> D
   E --> D[decide]
   D -->|bounded refinement| P
-  D --> C[complete]
-  P -->|stop| C
-  G -->|no usable continuation| C
-  E -->|stop| C
+  D --> C
+  P --> C
+  G --> C
+  E --> C
 ```
 
-`AgentRuntime.move()` in `web/app/remediation_agent_runtime.py` validates the transition map and records from/to states, iteration, reason and timestamp. The complete state has no outgoing transition. Iteration limits and source identifiers are taken from the submitted run configuration.
+`AgentRuntime.move()` in `web/app/remediation_agent_runtime.py` validates each transition and records the states, iteration, reason and time. The complete state has no outgoing transition.
 
 ## Versioned skills
 
 | Skill ID | Role |
 | --- | --- |
-| `grounded-accessibility-diagnosis` | Interpret actual DOM/Axe/Lighthouse evidence |
-| `minimal-preservation-repair` | Generate narrowly constrained changes |
+| `grounded-accessibility-diagnosis` | Interpret DOM and audit evidence |
+| `minimal-preservation-repair` | Narrowly constrained changes |
 | `coordinated-component-repair` | Component planning and coordinated repair |
 | `html-born-accessible-regeneration` | Whole-page HTML regeneration |
-| `markdown-born-accessible-regeneration` | Quality-checked Markdown regeneration |
+| `markdown-born-accessible-regeneration` | Markdown regeneration |
 | `adaptive-evidence-grounding` | Conditional attributed ACT evidence |
-| `measured-evaluation-and-rollback` | Evaluation, preservation measurements and deterministic selection |
+| `measured-evaluation-and-rollback` | Evaluation, preservation measures and selection |
 
-The catalogue validates its schema and hashes each complete skill definition and the manifest bytes. Iteration evidence includes the ID, version, digest, allowed tools and sources of every activated skill, making procedure changes identifiable across runs.
+The loader validates the manifest and hashes each skill definition and the manifest. Iteration evidence records the ID, version and digest of each activated skill. **Skills**, **Tools** and **Agents** under **Catalogs** show the inventory.
 
 ## Typed tools
 
-In `web/app/remediation_tool_registry.py`, `ToolContract` declares a tool's name, version, description, required inputs, output type, deterministic flag and whether it mutates the candidate. `ToolRegistry.invoke()` checks registration, required inputs and output-type contracts, then records completion/failure and duration.
-
-The registry checks tool interfaces. Individual handlers additionally validate generated HTML, selectors, permitted change scope and preservation requirements before applying operations.
+In `web/app/remediation_tool_registry.py`, `ToolContract` declares a tool's name, version, description, required inputs, output type, deterministic flag and whether it changes the candidate. `ToolRegistry.invoke()` checks registration, inputs and output type, and records the outcome. Handlers also validate generated HTML, selectors and permitted changes.
 
 ```python
 # docs-test: offline
@@ -63,26 +63,21 @@ else:
 
 ## Candidate selection and rollback
 
-For Axe `a`, Lighthouse `l`, configured maximum `A` and minimum `L`:
+Candidates are ranked by, in order:
 
-```text
-Target distance = max(a − A, 0) + max(L − l, 0)
-```
+1. distance to the run's targets;
+2. fewer Axe issues, then a higher Lighthouse score;
+3. the highest lowest retention percentage among text, links, images and media, then text retention;
+4. RGB similarity to the original, for policies that patch the page (up to P2).
 
-Missing required measurements yield an unusable distance. Candidates are ordered
-first by the smallest distance, then by the highest **lowest retention percentage**
-among words, links, images and banners/media. Ties use text retention, then RGB
-similarity at levels 1–3. This protects the weakest content component rather than
-using the report's average content-retention summary. Levels 4–5 intentionally
-allow redesign, so they do not use resemblance to the original screenshot as a
-tie-break. Regeneration also records native-form/content preservation evidence.
+For Axe `a`, Lighthouse `l`, maximum `A` and minimum `L`, the distance is `max(a − A, 0) / max(A, 1) + max(L − l, 0) / 100`, plus an IBM term when the run has an IBM target.
 
-A worse iteration rolls back to the best evaluated candidate. Feedback refers to the retained page and explicitly summarizes rejected changes so the next iteration does not reason from stale rejected markup.
+A candidate is retained only if it passes the checks, improves on the measurements, has no regression against the original in Axe, IBM violations or Lighthouse, and ranks above the current best. A worse candidate is rolled back, and the feedback describes the rejected change.
 
-## Deterministic stopping and accounting
+P5 asks a decision model to choose among admissible policy and model actions, or to stop. No history from other runs is used. Separately, a verified cache (`web/app/harness/verified_cache.py`) can serve an accepted result for the same document and settings without model calls.
 
-Cost, time, iteration limits, plateau and marginal-improvement rules control continuation. Usage records cover responses that subsequently fail parsing, and incomplete evaluator items retain their error details. Candidate acceptance uses the recorded measurements and configured targets.
+## Stopping and accounting
 
-Cost checks occur after calls and before subsequent work, so the final charge can exceed a threshold by the cost of an in-flight call. Each run keeps its selected provider and model configuration; changing that selection creates a new run.
+Cost, time, candidate and attempt limits, a user stop, and repeated candidates without gain end a run. Usage records include responses that later fail parsing. Cost checks happen after calls, so the final charge can exceed the budget by a call in progress. Each run keeps its selected model configuration.
 
-See [evidence](../guide/evidence.md), [preservation](preservation.md) and [verification tests](../development/testing.md) for the observable contracts.
+See [evidence](../guide/evidence.md), [preservation](preservation.md) and [verification tests](../development/testing.md).

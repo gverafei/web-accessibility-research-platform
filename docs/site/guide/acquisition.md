@@ -1,49 +1,50 @@
 # URL acquisition and evaluation
 
-The URL workflow visits public HTTP(S) pages, captures evidence and measures accessibility. It does not require or invoke an LLM.
+The URL workflow visits HTTP(S) pages, captures evidence, measures accessibility with Axe, IBM Equal Access and Lighthouse, and keeps a frozen copy of each page.
 
 ## Create an evaluation
 
-1. Open **New acquisition** and choose URLs.
-2. Enter one address per line; choose the collection size required by your study.
-3. Give the evaluation a recognizable name, up to 160 characters.
-4. Decide whether to reuse compatible stored results.
-5. Enable WAVE only if needed and configured.
-6. Submit and follow the job in **Evaluations**.
+1. Open **New acquisition** and keep **Web URLs**.
+2. Enter one address per line, up to 200 per acquisition. Duplicates are removed and addresses with credentials are refused.
+3. Optionally name it (up to 160 characters); otherwise the date and time are used.
+4. Choose the **Accessibility standard** (WCAG 2.0, 2.1 or 2.2, level A or AA; WCAG 2.2 AA by default) and the **Screen size** (1920 × 1080 by default).
+5. Set the options below, then submit and follow the job in **Evaluations**.
 
-**Generate report** shows a spinner and disables repeat submission while the
-request opens the job page. The same indicator is used by other submission,
-navigation and export buttons; it indicates a pending request, not percentage
-completion of the background evaluation.
+| Option | Default | Effect |
+| --- | --- | --- |
+| Verify each acquisition | On | A vision model compares the frozen copy with the live page. Rejected pages are marked as failed. This is a paid cloud call |
+| Keep the capture of blocked pages | Off | Keeps screenshot and HTML of blocked, error or empty pages. They still count as failed |
+| Reuse an existing acquisition | On | Copies a compatible stored result instead of visiting again |
+| Remediate automatically after the acquisition | Off | Creates one remediation run per acquired page. Needs an ACT corpus and a capture verification model |
 
-There is no fixed observation-count cap in the acquisition form or queueing handler, for either URLs, Tranco samples or local HTML. For a ranking-based sample, use the [Tranco workflow](tranco.md); for captured files, use [local HTML](local-html.md).
+For a ranking-based sample, use the [Tranco workflow](tranco.md).
 
 ## Collection size and resource planning
 
-A researcher can request thousands of pages or a million-page collection. A11yResearch does not reject it because it exceeds an illustrative example, but removing that policy cap does not make processing free or instantaneous. Plan for browser time, memory, evidence storage and, if enabled, WAVE charges. Acquisition itself does not use LLMs. Run a pilot before committing a large collection.
+The URL box accepts up to 200 addresses. Tranco samples have no fixed cap; each group target is limited only by the domains available in it. Plan for browser time, memory, evidence storage and, if verification is on, model charges. Run a pilot before committing a large collection.
 
-The URL list is stored as MySQL `LONGTEXT`, including an automatic widening migration for older installations. The HTTP request byte budget is configured by `MAX_DATASET_UPLOAD_BYTES` (default 3,221,225,472 bytes, or 3 GiB); individual form fields use that same budget, rather than Flask's smaller default. Local archive byte/path protections still apply. Database packet limits, available RAM/disk, proxy request limits and deployment timeouts can also constrain a very large submission. Configure these deployment resources for the planned workload.
+The HTTP request size is limited by `HARNESS_MAX_REQUEST_BYTES` (default 3,221,225,472 bytes, or 3 GiB). Proxy limits and deployment timeouts can also apply.
 
-Submit large collections through the background evaluation workflow. The job persists independently of the browser, and pause/resume remain available. The supplied deployment uses one worker; see [scheduling](../technical/jobs.md#scheduling-order) for its processing order.
+Large collections run as background jobs that persist independently of the browser. **Configuration** sets how many acquisitions run at the same time (1 by default, up to 5). See [scheduling](../technical/jobs.md#scheduling-order).
 
 ## Fresh versus reused observations
 
-With reuse enabled, A11yResearch looks for a completed compatible record rather than performing an unnecessary new visit. The signature includes evaluation controls such as tool selection, Axe standard and dynamic-page timing. Reused records retain source identifiers and their original evaluation date; their copy does not represent a fresh visit on the composition date.
+With reuse on, A11yResearch looks in the current project for a completed record with the same URL, standard, screen size and capture timing whose files still exist. Reused records retain source identifiers and their original evaluation date; the copy does not represent a fresh visit.
 
 Disable reuse when your research question requires a current measurement. Check provenance in the report before treating any collection as a single-time snapshot of the web.
 
 ## Progress and pause
 
-The worker processes requested URLs and commits evidence as it progresses. You can leave the list/report and return later. **Pause** stops scheduling additional observations at a safe boundary; it does not necessarily abort a browser already acquiring a page. **Resume** continues the remaining work and can apply the recovery behavior recorded for a Tranco evaluation.
+The worker processes requested URLs and commits evidence as it progresses. You can leave the list or report and return later. A failed page in a URL acquisition is tried once more. **Pause** stops scheduling additional observations at a safe boundary; it does not necessarily abort a page being acquired. **Resume** continues the remaining work.
 
-Recorded processing seconds are not necessarily the elapsed wall-clock duration. Reused results incur no new browser evaluation in that copy. Interruptions and retries must be interpreted through their own records, not reconstructed from an assumed average.
+Recorded processing seconds are not the elapsed wall-clock duration.
 
 ## What is retained
 
-Successful results can include rendered source HTML, response HTML when available, a screenshot, raw Axe/Lighthouse reports, optional WAVE output, page features and acquisition metadata. Completeness depends on the actual tool response and the acquisition type. Confirm the artifacts rather than assuming a completed counter guarantees every file is present.
+Successful results can include rendered HTML, response HTML when available, a screenshot, raw Axe, IBM and Lighthouse reports, page features, acquisition metadata and the verification verdict. Confirm the artifacts rather than assuming a completed counter guarantees every file is present.
 
-Acquisition failures and incomplete tool responses appear with their status and error details. A11yResearch's quality/recovery handling is described in [Evaluation pipeline](../technical/evaluation.md) and [Jobs and recovery](../technical/jobs.md).
+Acquisition failures and rejected pages appear with their status and reason. See [Evaluation pipeline](../technical/evaluation.md) and [Jobs and recovery](../technical/jobs.md).
 
 ## Practical pilot
 
-Before launching hundreds of pages, evaluate a small set covering the page types you expect. Inspect lazy-loaded content, screenshot completeness, evidence files and per-page duration. Adjust the acquisition settings if warranted, record the changes, and then keep the policy fixed for the main cohort.
+Before launching hundreds of pages, evaluate a small set covering the page types you expect. Inspect lazy-loaded content, screenshot completeness, evidence files and per-page duration. Adjust the acquisition settings if warranted, record the changes, and then keep them fixed for the main cohort.

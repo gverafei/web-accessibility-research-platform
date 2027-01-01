@@ -5,7 +5,7 @@ source resources are exposed explicitly rather than silently discarded. Unknown
 image descriptions are never invented. It does not certify forms or JS tasks.
 """
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin
+from page_urls import urljoin
 from collections import Counter
 import json
 import re
@@ -49,7 +49,7 @@ def grounded_lighthouse_context(findings, document):
     return grounded, omitted
 
 
-def select_captured_patch_source(network, rendered, measured_selectors=()):
+def select_captured_patch_source(network, rendered, measured_selectors=(), base_url='', replay_context_missing=False):
     """Select the captured DOM when measured targets are absent from the response.
 
     Never fetch new content or mutate either stored artifact. Ordinary server
@@ -78,12 +78,36 @@ def select_captured_patch_source(network, rendered, measured_selectors=()):
             except Exception:
                 continue  # Invalid/cross-frame selectors are not evidence of absence.
     empty_shell = network_text == 0 and network_controls == 0
-    if ((empty_shell or missing) and rendered_text is not None
+    if ((empty_shell or missing or replay_context_missing) and rendered_text is not None
             and (rendered_text >= 80 or rendered_controls >= 5)):
-        return rendered, {'version': 'captured-patch-source-v2',
+        # The captured DOM includes scripts inserted by authored loaders. Loading
+        # both executes the children twice (including document.write widgets).
+        # Replay the authored roster once; keep non-executable data scripts.
+        captured_dom = BeautifulSoup(rendered, 'html.parser')
+        response_dom = BeautifulSoup(network, 'html.parser')
+        base = urljoin(base_url, (response_dom.find('base') or {}).get('href', base_url))
+        def script_key(node):
+            return (urljoin(base, node['src']) if node.has_attr('src') else node.get_text().strip(),
+                    str(node.get('type', '')).lower())
+        roster = Counter(script_key(node) for node in response_dom.select('script'))
+        removed = []
+        for node in list(captured_dom.select('script')):
+            kind = str(node.get('type', '')).lower()
+            if kind not in ('', 'module', 'text/javascript', 'application/javascript'):
+                continue
+            key = script_key(node)
+            if roster[key]:
+                roster[key] -= 1
+            else:
+                removed.append({'src': node.get('src'), 'type': kind,
+                                'reason': 'Executable script absent from response roster'})
+                node.decompose()
+        return (str(captured_dom) if removed else rendered), {'version': 'captured-patch-source-v3',
             'selected': 'rendered_snapshot',
-            'reason': 'Empty network application shell' if empty_shell else 'Measured targets exist only in the captured DOM',
+            'reason': ('Measured response replay lost acquired content, images or controls' if replay_context_missing else 'Empty network application shell' if empty_shell else 'Measured targets exist only in the captured DOM'),
+            'replay_context_missing': bool(replay_context_missing),
             'captured_only_selectors': missing,
+            'generated_scripts_removed': removed,
             'network_text_length': network_text, 'network_controls': network_controls,
             'rendered_text_length': rendered_text, 'rendered_controls': rendered_controls}
     return network, None
@@ -107,8 +131,8 @@ def captured_widget_replay_warnings(original, evaluated):
             for key,count in before.items() if after[key]>count] + carousel_warnings(original, evaluated)
 
 
-def prepare_frozen_widget_replay(document):
-    """Normalize only proven, library-specific captured widgets before replay.
+def prepare_frozen_widget_replay(document, captured_dom=False):
+    """Preserve captured initialized states; normalize response widgets for replay.
 
     DOM snapshots retain generated controls but not the JS plugin instance.
     Replaying the original scripts then nests duplicate controls. Keep the
@@ -117,7 +141,20 @@ def prepare_frozen_widget_replay(document):
     This consolidates duplicate presentation text, not native option data.
     """
     soup=BeautifulSoup(document,'html.parser'); evidence=[]
-    if not soup.select('script'): return document,evidence
+    from frozen_acquired_boot import MARKER, INERT
+    if not captured_dom and soup.select('script[' + MARKER + '][type="' + INERT + '"]'):
+        # Replaying a prepared snapshot/candidate must neither dehydrate its
+        # retained controls nor suspend new repair scripts supplied afterwards.
+        return document, evidence
+    if not soup.select('script') and not captured_dom: return document,evidence
+    if captured_dom:
+        # The acquired snapshot is already initialized. Dehydrating widgets
+        # and rerunning boot code recreates a different state, often empty.
+        from frozen_nested_links import prepare_nested_links
+        from frozen_acquired_boot import suspend_acquired_boot
+        evidence.extend(prepare_nested_links(soup))
+        evidence.extend(suspend_acquired_boot(soup))
+        return (str(soup) if evidence else document), evidence
     for owner in list(soup.select('div.bootstrap-select')):
         selects=owner.find_all('select',recursive=False)
         if len(selects)!=1 or owner.select('input,textarea,form'):
@@ -156,6 +193,8 @@ def prepare_frozen_widget_replay(document):
             'options':sum(options.values()),'method':'generated wrapper and exact duplicate option list dehydrated; native select retained'})
     from frozen_carousel_replay import prepare_carousels
     evidence.extend(prepare_carousels(soup))
+    from frozen_chat_replay import prepare_chat
+    evidence.extend(prepare_chat(soup))
     return (str(soup) if evidence else document),evidence
 
 
@@ -206,7 +245,13 @@ def hydrate_static_placeholders(network, rendered):
         visible_display=re.search(r'(?:^|;)\s*display\s*:\s*(block|flex|grid|inline-block)\s*(?:;|$)',counterpart.get('style',''),re.I)
         display=visible_display.group(1).lower() if visible_display else 'block'
         style=original.new_tag('style'); style['data-warp-frozen-media']='true'
-        style.string=f'{selector}[data-warp-capture-hydrated="true"] {{ display: {display} !important; }}'
+        # Force the display only when the page's own CSS cannot decide it: the
+        # capture had an inline display or other classes, or a script hides the region because its
+        # request fails in the replay (php.net). Forcing it always stacked a four-column grid (tokeon.ru).
+        target=f'{selector}[data-warp-capture-hydrated="true"]'
+        if not visible_display and set(counterpart.get('class',[]))==set(node.get('class',[])):
+            target=', '.join(f'{target}[style*="display:{space}none"]' for space in ('',' '))
+        style.string=f'{target} {{ display: {display} !important; }}'
         (original.head or original).append(style)
         hydrated.append({'selector':selector,'images':len(node.select('img')),
                          'visible_display':display,

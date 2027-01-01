@@ -34,7 +34,7 @@ For a binary outcome, `p=q=0.5` gives the maximum simple-random-sample reference
 
 ## Curate and validate evidence
 
-Review capture completeness and apply the study's content-eligibility criteria. The report exposes challenge/error responses and acquisition metadata to support that review. Tranco vacancies can be filled from the declared same-stratum reserve, with replacement provenance retained in the manifest.
+Review capture completeness and apply the study's content-eligibility criteria. The report exposes failures, verification verdicts and acquisition metadata to support that review. Tranco vacancies can be filled from the declared same-stratum reserve, with replacement provenance retained in the manifest.
 
 Before release, validate target counts, source HTML, screenshots, raw reports, tool versions, content digests and provenance. Categorize only after technical validation and review the inferred labels. Excluded research evidence should not be publicly exposed merely because it is retained internally for audit.
 

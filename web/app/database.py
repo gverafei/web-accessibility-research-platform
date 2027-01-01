@@ -5,34 +5,6 @@ from mysql.connector import Error
 from flask import current_app
 
 
-def remediation_builtin_templates():
-    head='''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ title }}</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous"><style>.skip-link{position:absolute;left:-9999px}.skip-link:focus{left:1rem;top:1rem;z-index:2000}.required::after{content:" (required)";font-weight:400}</style></head><body><a class="skip-link btn btn-primary" href="#main">Skip to main content</a>'''
-    foot='''<footer class="border-top mt-5 py-4"><div class="container">{{ footer }}</div></footer><script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script></body></html>'''
-    templates = [
-      ("Bootstrap accessible homepage","homepage","Responsive navigation, hero, landmark regions and content cards using Bootstrap 5.3.",head+'''<header><nav class="navbar navbar-expand-lg bg-body-tertiary" aria-label="Primary"><div class="container"><a class="navbar-brand" href="#">{{ brand }}</a><button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#primaryNav" aria-controls="primaryNav" aria-expanded="false" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button><div class="collapse navbar-collapse" id="primaryNav"><ul class="navbar-nav">{{ navigation_items }}</ul></div></div></nav></header><main id="main"><section class="py-5 bg-light" aria-labelledby="page-heading"><div class="container"><h1 id="page-heading">{{ heading }}</h1><p class="lead">{{ introduction }}</p>{{ primary_action }}</div></section><section class="container py-5" aria-labelledby="content-heading"><h2 id="content-heading">{{ section_heading }}</h2><div class="row g-4">{{ content_cards }}</div></section></main>'''+foot),
-      ("Bootstrap accessible form","form","Validated form pattern with instructions, explicit labels, errors and grouped controls.",head+'''<header class="border-bottom"><div class="container py-3">{{ navigation }}</div></header><main id="main" class="container py-5"><div class="col-lg-8"><h1>{{ heading }}</h1><p id="form-help">{{ instructions }}</p><div class="alert alert-danger" role="alert" tabindex="-1" hidden>{{ error_summary }}</div><form aria-describedby="form-help" novalidate>{{ form_fields }}<button class="btn btn-primary" type="submit">{{ submit_label }}</button></form></div></main>'''+foot),
-      ("Bootstrap accessible search","search","Search landmark, status announcements, filters and semantic result list.",head+'''<header class="border-bottom"><div class="container py-3">{{ navigation }}</div></header><main id="main" class="container py-5"><h1>{{ heading }}</h1><form class="row g-2" role="search"><div class="col"><label class="visually-hidden" for="query">Search terms</label><input class="form-control" id="query" name="q" type="search" value="{{ query }}"></div><div class="col-auto"><button class="btn btn-primary" type="submit">Search</button></div></form><p class="mt-4" role="status" aria-live="polite">{{ result_count }}</p><section aria-labelledby="results-heading"><h2 id="results-heading">Results</h2><ol class="list-group list-group-numbered">{{ results }}</ol></section></main>'''+foot),
-      ("Bootstrap accessible article","article","Readable article layout with metadata, table of contents and related content.",head+'''<header class="border-bottom"><div class="container py-3">{{ navigation }}</div></header><main id="main" class="container py-5"><div class="row"><article class="col-lg-8"><header><h1>{{ heading }}</h1><p class="text-body-secondary">{{ metadata }}</p></header>{{ content }}</article><aside class="col-lg-4" aria-labelledby="related-heading"><h2 id="related-heading" class="h4">Related content</h2>{{ related }}</aside></div></main>'''+foot),
-      ("Bootstrap accessible product","product","Product detail, media alternatives, price, variants and clear purchase action.",head+'''<header class="border-bottom"><div class="container py-3">{{ navigation }}</div></header><main id="main" class="container py-5"><div class="row g-5"><section class="col-md-6" aria-label="Product media">{{ product_media }}</section><section class="col-md-6"><h1>{{ product_name }}</h1><p class="fs-3" aria-label="Price">{{ price }}</p>{{ description }}<form>{{ variants }}<button class="btn btn-primary btn-lg" type="submit">Add to cart</button></form><div aria-live="polite">{{ cart_status }}</div></section></div></main>'''+foot),
-      ("Bootstrap accessible authentication","authentication","Sign-in pattern with autocomplete, recovery path and accessible errors.",head+'''<main id="main" class="container py-5"><div class="card mx-auto" style="max-width:32rem"><div class="card-body p-4"><h1 class="h2">{{ heading }}</h1><p id="signin-help">{{ instructions }}</p><form aria-describedby="signin-help" novalidate><div class="mb-3"><label class="form-label" for="username">Email or username</label><input class="form-control" id="username" name="username" autocomplete="username" required></div><div class="mb-3"><label class="form-label" for="password">Password</label><input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required></div><button class="btn btn-primary w-100" type="submit">Sign in</button></form>{{ recovery_links }}</div></div></main>'''+foot),
-      ("Bootstrap accessible listing","listing","Filterable directory or category listing with result status and pagination.",head+'''<header class="border-bottom"><div class="container py-3">{{ navigation }}</div></header><main id="main" class="container py-5"><h1>{{ heading }}</h1><div class="row"><aside class="col-lg-3" aria-labelledby="filters-heading"><h2 id="filters-heading" class="h4">Filters</h2>{{ filters }}</aside><section class="col-lg-9" aria-labelledby="items-heading"><h2 id="items-heading" class="h4">{{ result_count }}</h2><div class="row g-3">{{ items }}</div>{{ pagination }}</section></div></main>'''+foot),
-      ("Bootstrap accessible media","media","Audio/video page with transcript, captions guidance and related content.",head+'''<header class="border-bottom"><div class="container py-3">{{ navigation }}</div></header><main id="main" class="container py-5"><h1>{{ heading }}</h1><figure>{{ media_player }}<figcaption>{{ media_description }}</figcaption></figure><section aria-labelledby="transcript-heading"><h2 id="transcript-heading">Transcript</h2>{{ transcript }}</section><section aria-labelledby="related-heading"><h2 id="related-heading">Related media</h2>{{ related }}</section></main>'''+foot)
-    ]
-    tw_head='''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ title }}</title><script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script><style>.skip-link{position:absolute;left:-9999px}.skip-link:focus{left:1rem;top:1rem;z-index:50}</style></head><body class="min-h-screen bg-white text-slate-900 antialiased"><a class="skip-link rounded bg-blue-700 px-4 py-2 font-semibold text-white focus:outline-none focus:ring-4 focus:ring-blue-300" href="#main">Skip to main content</a>'''
-    tw_foot='''<footer class="mt-16 border-t border-slate-200"><div class="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">{{ footer }}</div></footer></body></html>'''
-    templates.extend([
-      ("Tailwind accessible homepage","homepage","Responsive landmarks, hero, navigation and content cards using Tailwind CSS.",tw_head+'''<header class="border-b border-slate-200"><nav class="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8" aria-label="Primary"><a class="text-xl font-bold focus:outline-none focus:ring-4 focus:ring-blue-300" href="#">{{ brand }}</a><ul class="flex flex-wrap gap-5">{{ navigation_items }}</ul></nav></header><main id="main"><section class="bg-slate-50 py-16" aria-labelledby="page-heading"><div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8"><h1 id="page-heading" class="text-4xl font-bold tracking-tight">{{ heading }}</h1><p class="mt-4 max-w-3xl text-xl text-slate-700">{{ introduction }}</p><div class="mt-8">{{ primary_action }}</div></div></section><section class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8" aria-labelledby="content-heading"><h2 id="content-heading" class="text-2xl font-bold">{{ section_heading }}</h2><div class="mt-6 grid gap-6 md:grid-cols-2 lg:grid-cols-3">{{ content_cards }}</div></section></main>'''+tw_foot),
-      ("Tailwind accessible form","form","Form pattern with instructions, explicit labels, errors, groups and strong focus styles.",tw_head+'''<header class="border-b border-slate-200">{{ navigation }}</header><main id="main" class="mx-auto max-w-3xl px-4 py-12 sm:px-6"><h1 class="text-3xl font-bold">{{ heading }}</h1><p id="form-help" class="mt-3 text-slate-700">{{ instructions }}</p><div class="mt-6 rounded border-l-4 border-red-700 bg-red-50 p-4 text-red-950" role="alert" tabindex="-1" hidden>{{ error_summary }}</div><form class="mt-8 space-y-6" aria-describedby="form-help" novalidate>{{ form_fields }}<button class="rounded bg-blue-700 px-5 py-3 font-semibold text-white hover:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-300" type="submit">{{ submit_label }}</button></form></main>'''+tw_foot),
-      ("Tailwind accessible search","search","Named search, live result status, filters and a semantic results list.",tw_head+'''<header class="border-b border-slate-200">{{ navigation }}</header><main id="main" class="mx-auto max-w-5xl px-4 py-12 sm:px-6"><h1 class="text-3xl font-bold">{{ heading }}</h1><form class="mt-6 flex gap-3" role="search"><label class="sr-only" for="query">Search terms</label><input class="min-w-0 flex-1 rounded border border-slate-400 px-4 py-3 focus:outline-none focus:ring-4 focus:ring-blue-300" id="query" name="q" type="search" value="{{ query }}"><button class="rounded bg-blue-700 px-5 py-3 font-semibold text-white focus:outline-none focus:ring-4 focus:ring-blue-300" type="submit">Search</button></form><p class="mt-6" role="status" aria-live="polite">{{ result_count }}</p><section class="mt-6" aria-labelledby="results-heading"><h2 id="results-heading" class="text-2xl font-bold">Results</h2><ol class="mt-4 divide-y divide-slate-200">{{ results }}</ol></section></main>'''+tw_foot),
-      ("Tailwind accessible article","article","Readable article, metadata, related-content landmark and constrained measure.",tw_head+'''<header class="border-b border-slate-200">{{ navigation }}</header><main id="main" class="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)] lg:px-8"><article class="prose prose-slate max-w-none"><header><h1>{{ heading }}</h1><p class="text-slate-600">{{ metadata }}</p></header>{{ content }}</article><aside aria-labelledby="related-heading"><h2 id="related-heading" class="text-xl font-bold">Related content</h2><div class="mt-4">{{ related }}</div></aside></main>'''+tw_foot),
-      ("Tailwind accessible product","product","Product media, variants, price and purchase status with accessible controls.",tw_head+'''<header class="border-b border-slate-200">{{ navigation }}</header><main id="main" class="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:px-8"><section aria-label="Product media">{{ product_media }}</section><section><h1 class="text-3xl font-bold">{{ product_name }}</h1><p class="mt-4 text-3xl" aria-label="Price">{{ price }}</p><div class="mt-5 text-slate-700">{{ description }}</div><form class="mt-8 space-y-6">{{ variants }}<button class="rounded bg-blue-700 px-6 py-3 font-semibold text-white focus:outline-none focus:ring-4 focus:ring-blue-300" type="submit">Add to cart</button></form><div class="mt-4" aria-live="polite">{{ cart_status }}</div></section></main>'''+tw_foot),
-      ("Tailwind accessible authentication","authentication","Sign-in layout with autocomplete, recovery, explicit fields and errors.",tw_head+'''<main id="main" class="mx-auto flex min-h-screen max-w-lg items-center px-4 py-12"><section class="w-full rounded-xl border border-slate-200 bg-white p-8 shadow-sm" aria-labelledby="signin-heading"><h1 id="signin-heading" class="text-3xl font-bold">{{ heading }}</h1><p id="signin-help" class="mt-3 text-slate-700">{{ instructions }}</p><form class="mt-8 space-y-5" aria-describedby="signin-help" novalidate><div><label class="font-semibold" for="username">Email or username</label><input class="mt-2 w-full rounded border border-slate-400 px-4 py-3 focus:outline-none focus:ring-4 focus:ring-blue-300" id="username" name="username" autocomplete="username" required></div><div><label class="font-semibold" for="password">Password</label><input class="mt-2 w-full rounded border border-slate-400 px-4 py-3 focus:outline-none focus:ring-4 focus:ring-blue-300" id="password" name="password" type="password" autocomplete="current-password" required></div><button class="w-full rounded bg-blue-700 px-5 py-3 font-semibold text-white focus:outline-none focus:ring-4 focus:ring-blue-300" type="submit">Sign in</button></form><div class="mt-5">{{ recovery_links }}</div></section></main>'''+tw_foot),
-      ("Tailwind accessible listing","listing","Filterable directory with a live count, responsive grid and pagination.",tw_head+'''<header class="border-b border-slate-200">{{ navigation }}</header><main id="main" class="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8"><h1 class="text-3xl font-bold">{{ heading }}</h1><div class="mt-8 grid gap-10 lg:grid-cols-[16rem_minmax(0,1fr)]"><aside aria-labelledby="filters-heading"><h2 id="filters-heading" class="text-xl font-bold">Filters</h2><div class="mt-4">{{ filters }}</div></aside><section aria-labelledby="items-heading"><h2 id="items-heading" class="text-xl font-bold" aria-live="polite">{{ result_count }}</h2><div class="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{{ items }}</div><nav class="mt-8" aria-label="Pagination">{{ pagination }}</nav></section></div></main>'''+tw_foot),
-      ("Tailwind accessible media","media","Audio or video page with description, transcript and related-media regions.",tw_head+'''<header class="border-b border-slate-200">{{ navigation }}</header><main id="main" class="mx-auto max-w-5xl px-4 py-12 sm:px-6"><h1 class="text-3xl font-bold">{{ heading }}</h1><figure class="mt-8">{{ media_player }}<figcaption class="mt-3 text-slate-700">{{ media_description }}</figcaption></figure><section class="mt-10" aria-labelledby="transcript-heading"><h2 id="transcript-heading" class="text-2xl font-bold">Transcript</h2><div class="mt-4">{{ transcript }}</div></section><section class="mt-10" aria-labelledby="related-heading"><h2 id="related-heading" class="text-2xl font-bold">Related media</h2><div class="mt-4">{{ related }}</div></section></main>'''+tw_foot)
-    ])
-    return templates
-
-
 def ensure_column(cursor, table_name, column_name, definition):
     cursor.execute(
         """
@@ -46,9 +18,62 @@ def ensure_column(cursor, table_name, column_name, definition):
     )
 
     if cursor.fetchone()[0] == 0:
-        cursor.execute(
-            f"ALTER TABLE `{table_name}` ADD COLUMN `{column_name}` {definition}"
-        )
+        alter_once(cursor, f"ALTER TABLE `{table_name}` ADD COLUMN `{column_name}` {definition}")
+
+
+RETIRED_COLUMNS = (
+    ("experiments", "include_wave"),
+    ("experiment_environment", "wave_api_version"), ("experiment_environment", "wave_report_type"),
+    ("experiment_environment", "wave_eval_delay_ms"),
+    *(("experiment_results", name) for name in (
+        "wave_status", "wave_errors", "wave_contrast_errors", "wave_alerts", "wave_features",
+        "wave_structure", "wave_aria", "wave_aim_score", "wave_total_elements", "wave_credits_used",
+        "wave_cost_usd", "wave_raw_path", "wave_error_message")),
+    ("remediation_runs", "use_wave"), ("remediation_runs", "min_aim"),
+    ("remediation_iterations", "wave_aim_score"), ("remediation_iterations", "wave_credits_used"),
+    ("remediation_iterations", "wave_cost_usd"),
+    ("browser_remediation_requests", "use_wave"),
+    ("projects", "archived_at"),
+    *(("comparison_members", name) for name in (
+        "wave_errors", "wave_contrast_errors", "wave_alerts", "wave_features", "wave_aim_score")),
+)
+
+
+def alter_once(cursor, statement):
+    """The web and the worker start together: the column may have just been added or dropped."""
+    try:
+        cursor.execute(statement)
+    except mysql.connector.Error as error:
+        if error.errno not in (1060, 1091):
+            raise
+
+
+def drop_column(cursor, table_name, column_name):
+    cursor.execute(
+        """
+        SELECT COUNT(*)
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = %s
+          AND COLUMN_NAME = %s
+        """,
+        (table_name, column_name),
+    )
+    if cursor.fetchone()[0]:
+        alter_once(cursor, f"ALTER TABLE `{table_name}` DROP COLUMN `{column_name}`")
+
+
+def ensure_string_column_default(cursor, table_name, column_name, value):
+    """Avoid acquiring a DDL metadata lock when the installed default agrees."""
+    cursor.execute("""SELECT COLUMN_DEFAULT FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s""",
+        (table_name, column_name))
+    row = cursor.fetchone()
+    if row is None:
+        raise ValueError('Cannot update the default of a missing column')
+    if row[0] != value:
+        # Identifiers are internal schema names; the value stays parameterized.
+        cursor.execute(f"ALTER TABLE `{table_name}` ALTER COLUMN `{column_name}` SET DEFAULT %s", (value,))
 
 
 def ensure_experiment_url_capacity(cursor):
@@ -59,22 +84,27 @@ def ensure_experiment_url_capacity(cursor):
         cursor.execute("ALTER TABLE experiments MODIFY COLUMN urls LONGTEXT NOT NULL")
 
 
-def get_connection():
-    # return mysql.connector.connect(
-    #     host=os.getenv("DB_HOST", "db"),
-    #     port=int(os.getenv("DB_PORT", "3306")),
-    #     database=os.getenv("DB_NAME", "accessibility_experiments"),
-    #     user=os.getenv("DB_USER", "access_user"),
-    #     password=os.getenv("DB_PASSWORD", "access_pass"),
-    # )
+def ensure_settings_capacity(cursor):
+    """Provider metadata outgrows TEXT; preserve settings while widening storage."""
+    cursor.execute("SHOW COLUMNS FROM app_settings LIKE 'setting_value'")
+    column = cursor.fetchone()
+    if column and column[1].lower() != 'longtext':
+        cursor.execute('ALTER TABLE app_settings MODIFY COLUMN setting_value LONGTEXT NOT NULL')
 
-    return mysql.connector.connect(
+
+def get_connection():
+    if current_app.config.get("TESTING"):
+        return None
+    connection = mysql.connector.connect(
         host=current_app.config["DB_HOST"],
         port=int(current_app.config["DB_PORT"]),
         database=current_app.config["DB_NAME"],
         user=current_app.config["DB_USER"],
         password=current_app.config["DB_PASSWORD"],
     )
+    if current_app.config.get('READ_ONLY'):
+        connection.start_transaction(readonly=True)
+    return connection
 
 
 def init_db():
@@ -84,15 +114,20 @@ def init_db():
         try:
             conn = get_connection()
             cursor = conn.cursor()
+            # The web processes and the worker start together: one prepares the tables at a time.
+            # Closing the connection releases the lock.
+            cursor.execute("SELECT GET_LOCK('a11yresearch_schema', 120)")
+            cursor.fetchone()
 
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS app_settings (
                     setting_key VARCHAR(100) PRIMARY KEY,
-                    setting_value TEXT NOT NULL,
+                    setting_value LONGTEXT NOT NULL,
                     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                         ON UPDATE CURRENT_TIMESTAMP
                 )
             """)
+            ensure_settings_capacity(cursor)
 
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS url_category_jobs (
@@ -152,7 +187,6 @@ def init_db():
                     title VARCHAR(255) NOT NULL,
                     urls LONGTEXT NOT NULL,
                     include_semantic BOOLEAN NOT NULL DEFAULT FALSE,
-                    include_wave BOOLEAN NOT NULL DEFAULT FALSE,
                     semantic_provider VARCHAR(50) NULL,
                     semantic_model VARCHAR(255) NULL,
                     axe_standard VARCHAR(20) NOT NULL DEFAULT 'wcag22aa',
@@ -189,9 +223,6 @@ def init_db():
                     openai_model VARCHAR(100) NULL,
                     llm_provider VARCHAR(50) NULL,
                     llm_model VARCHAR(255) NULL,
-                    wave_api_version VARCHAR(50) NULL,
-                    wave_report_type INT NULL,
-                    wave_eval_delay_ms INT NULL,
                     page_load_timeout_ms INT NULL,
                     network_idle_timeout_ms INT NULL,
                     page_settle_delay_ms INT NULL,
@@ -212,15 +243,21 @@ def init_db():
                 cursor, "experiments", "semantic_provider", "VARCHAR(50) NULL"
             )
             ensure_column(
-                cursor, "experiments", "include_wave", "BOOLEAN NOT NULL DEFAULT FALSE"
-            )
-            ensure_column(
                 cursor, "experiments", "semantic_model", "VARCHAR(255) NULL"
             )
+            ensure_column(
+                cursor, "experiments", "viewport", "VARCHAR(20) NOT NULL DEFAULT '1920x1080'"
+            )
+            # How the browser introduces itself: '' (HeadlessChrome) or 'declared' (evaluator/desktop_profile.js).
+            ensure_column(cursor, "experiments", "browser_identity", "VARCHAR(20) NOT NULL DEFAULT ''")
             ensure_column(
                 cursor, "experiments", "language", "VARCHAR(10) NOT NULL DEFAULT 'en'"
             )
             ensure_column(cursor, "experiments", "axe_standard", "VARCHAR(20) NOT NULL DEFAULT 'wcag22aa'")
+            # Interface verification during acquisition (on by default).
+            ensure_column(cursor, "experiments", "verify_acquisitions", "TINYINT(1) NOT NULL DEFAULT 1")
+            # Decision model that verifies acquisitions (NULL: Luna Decisions, as before).
+            ensure_column(cursor, "experiments", "verification_model", "VARCHAR(200) NULL")
             ensure_column(cursor, "experiments", "axe_include_best_practices", "BOOLEAN NOT NULL DEFAULT FALSE")
             ensure_column(cursor, "experiments", "reuse_cached_results", "BOOLEAN NOT NULL DEFAULT FALSE")
             ensure_column(cursor, "experiments", "evaluation_signature", "CHAR(64) NULL")
@@ -231,6 +268,7 @@ def init_db():
             ensure_column(cursor, "experiments", "resume_count", "INT NOT NULL DEFAULT 0")
             ensure_column(cursor, "experiments", "last_resumed_at", "DATETIME NULL")
             ensure_column(cursor, "experiments", "acquisition_quality_policy", "JSON NULL")
+            ensure_column(cursor, "experiments", "import_provenance_json", "JSON NULL")
 
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS tranco_samples (
@@ -272,14 +310,7 @@ def init_db():
             ensure_column(
                 cursor, "experiment_environment", "llm_model", "VARCHAR(255) NULL"
             )
-            ensure_column(
-                cursor, "experiment_environment", "wave_api_version", "VARCHAR(50) NULL"
-            )
-            ensure_column(
-                cursor, "experiment_environment", "wave_report_type", "INT NULL"
-            )
             environment_columns = {
-                "wave_eval_delay_ms": "INT NULL",
                 "page_load_timeout_ms": "INT NULL",
                 "network_idle_timeout_ms": "INT NULL",
                 "page_settle_delay_ms": "INT NULL",
@@ -326,19 +357,6 @@ def init_db():
                     axe_wcag_failed_rules INT NULL,
                     axe_wcag_needs_review INT NULL,
                     lighthouse_score INT NULL,
-                    wave_status VARCHAR(50) NULL,
-                    wave_errors INT DEFAULT 0,
-                    wave_contrast_errors INT DEFAULT 0,
-                    wave_alerts INT DEFAULT 0,
-                    wave_features INT DEFAULT 0,
-                    wave_structure INT DEFAULT 0,
-                    wave_aria INT DEFAULT 0,
-                    wave_aim_score FLOAT NULL,
-                    wave_total_elements INT DEFAULT 0,
-                    wave_credits_used INT NULL,
-                    wave_cost_usd DECIMAL(14,8) NULL,
-                    wave_raw_path TEXT NULL,
-                    wave_error_message TEXT NULL,
                     semantic_status VARCHAR(50) NULL,
                     semantic_risk_level VARCHAR(50) NULL,
                     semantic_summary TEXT NULL,
@@ -387,25 +405,6 @@ def init_db():
                 )
             """)
 
-            wave_result_columns = {
-                "wave_status": "VARCHAR(50) NULL",
-                "wave_errors": "INT DEFAULT 0",
-                "wave_contrast_errors": "INT DEFAULT 0",
-                "wave_alerts": "INT DEFAULT 0",
-                "wave_features": "INT DEFAULT 0",
-                "wave_structure": "INT DEFAULT 0",
-                "wave_aria": "INT DEFAULT 0",
-                "wave_aim_score": "FLOAT NULL",
-                "wave_total_elements": "INT DEFAULT 0",
-                "wave_raw_path": "TEXT NULL",
-                "wave_error_message": "TEXT NULL",
-                "wave_credits_used": "INT NULL",
-                "wave_cost_usd": "DECIMAL(14,8) NULL",
-            }
-            for column_name, definition in wave_result_columns.items():
-                ensure_column(
-                    cursor, "experiment_results", column_name, definition
-                )
 
             load_result_columns = {
                 "network_idle_reached": "BOOLEAN NULL",
@@ -480,6 +479,8 @@ def init_db():
             }
             for column_name, definition in provenance_columns.items():
                 ensure_column(cursor, "experiment_results", column_name, definition)
+            ensure_column(cursor, "experiment_results", "acquisition_verification", "VARCHAR(20) NULL")
+            ensure_column(cursor, "experiment_results", "acquisition_verification_id", "VARCHAR(255) NULL")
             ensure_column(cursor, "experiment_results", "source_snapshot_path", "TEXT NULL")
             ensure_column(cursor, "experiment_results", "response_source_path", "TEXT NULL")
 
@@ -509,7 +510,6 @@ def init_db():
                     max_iterations INT NOT NULL DEFAULT 3,
                     min_lighthouse INT NOT NULL DEFAULT 96,
                     max_axe INT NOT NULL DEFAULT 3,
-                    min_aim DECIMAL(4,1) NULL DEFAULT 9.0,
                     status VARCHAR(30) NOT NULL DEFAULT 'queued',
                     accepted_iteration_id INT NULL,
                     total_input_tokens INT NOT NULL DEFAULT 0,
@@ -544,7 +544,6 @@ def init_db():
                     execution_seconds FLOAT NOT NULL DEFAULT 0,
                     axe_violations INT NULL,
                     lighthouse_score INT NULL,
-                    wave_aim_score DECIMAL(4,1) NULL,
                     created_at DATETIME NOT NULL,
                     UNIQUE KEY unique_run_iteration (run_id, iteration_number),
                     FOREIGN KEY (run_id) REFERENCES remediation_runs(id) ON DELETE CASCADE
@@ -554,7 +553,6 @@ def init_db():
             ensure_column(cursor, "remediation_runs", "temperature", "DECIMAL(3,2) NOT NULL DEFAULT 0.15")
             ensure_column(cursor, "remediation_runs", "template_selection", "VARCHAR(20) NOT NULL DEFAULT 'automatic'")
             ensure_column(cursor, "remediation_runs", "template_rationale", "TEXT NULL")
-            ensure_column(cursor, "remediation_runs", "use_wave", "BOOLEAN NOT NULL DEFAULT FALSE")
             ensure_column(cursor, "remediation_runs", "model_selection_mode", "VARCHAR(20) NOT NULL DEFAULT 'manual'")
             ensure_column(cursor, "remediation_runs", "use_expert_settings", "BOOLEAN NULL DEFAULT NULL")
             ensure_column(cursor, "remediation_runs", "model_cost_tier", "VARCHAR(20) NOT NULL DEFAULT 'low'")
@@ -574,16 +572,19 @@ def init_db():
             ensure_column(cursor, "remediation_runs", "generator_evidence_mode", "VARCHAR(24) NOT NULL DEFAULT 'guided'")
             ensure_column(cursor, "remediation_runs", "reconstruction_mode", "VARCHAR(24) NOT NULL DEFAULT 'whole_page'")
             ensure_column(cursor, "remediation_runs", "planner_model", "VARCHAR(150) NOT NULL DEFAULT 'openai/gpt-6-luna'")
-            cursor.execute("ALTER TABLE remediation_runs ALTER COLUMN planner_model SET DEFAULT 'openai/gpt-6-luna'")
+            ensure_string_column_default(cursor, "remediation_runs", "planner_model", "openai/gpt-6-luna")
             ensure_column(cursor, "remediation_runs", "markdown_provider", "VARCHAR(24) NOT NULL DEFAULT 'local'")
             ensure_column(cursor, "remediation_runs", "execution_mode", "VARCHAR(24) NOT NULL DEFAULT 'iterative'")
             ensure_column(cursor, "remediation_runs", "local_llm_config_json", "TEXT NULL")
             ensure_column(cursor, "remediation_runs", "model_config_json", "TEXT NULL")
+            ensure_column(cursor, "remediation_runs", "harness_config_json", "LONGTEXT NULL")
+            ensure_column(cursor, 'remediation_runs', 'intervention_version', "VARCHAR(64) NOT NULL DEFAULT 'five-fixed-levels-v8'")
+            ensure_column(cursor, "remediation_runs", "harness_outcome_json", "LONGTEXT NULL")
+            ensure_column(cursor, "remediation_runs", "baseline_axe", "INT NULL")
+            ensure_column(cursor, "remediation_runs", "baseline_lighthouse", "INT NULL")
             ensure_column(cursor, "remediation_runs", "rag_top_k", "INT NOT NULL DEFAULT 4")
             ensure_column(cursor, "remediation_runs", "diagnosis_policy", "VARCHAR(16) NOT NULL DEFAULT 'disabled'")
-            cursor.execute("ALTER TABLE remediation_runs ALTER COLUMN diagnosis_policy SET DEFAULT 'disabled'")
-            ensure_column(cursor, "remediation_iterations", "wave_credits_used", "INT NOT NULL DEFAULT 0")
-            ensure_column(cursor, "remediation_iterations", "wave_cost_usd", "DECIMAL(14,8) NOT NULL DEFAULT 0")
+            ensure_string_column_default(cursor, "remediation_runs", "diagnosis_policy", "disabled")
             ensure_column(cursor, "remediation_iterations", "candidate_key", "CHAR(36) NULL")
             ensure_column(cursor, "remediation_iterations", "screenshot_path", "TEXT NULL")
             ensure_column(cursor, "remediation_iterations", "dom_distance", "DECIMAL(5,2) NULL")
@@ -599,6 +600,12 @@ def init_db():
             ensure_column(cursor, "remediation_iterations", "axe_raw_path", "TEXT NULL")
             ensure_column(cursor, "remediation_runs", "axe_counting_policy", "VARCHAR(50) NULL")
             ensure_column(cursor, "remediation_runs", "import_provenance_json", "JSON NULL")
+            ensure_column(cursor, "remediation_runs", "cache_key", "CHAR(64) NULL")
+            from ibm_metrics import ensure_columns as ensure_ibm_columns
+            ensure_ibm_columns(cursor, ensure_column)
+            cursor.execute("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='remediation_runs' AND index_name='remediation_cache_key'")
+            if not cursor.fetchone()[0]:
+                cursor.execute("CREATE INDEX remediation_cache_key ON remediation_runs(cache_key,status)")
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS remediation_events (
                     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -622,7 +629,6 @@ def init_db():
                     model_cost_tier VARCHAR(20) NOT NULL DEFAULT 'low',
                     preservation_level INT NOT NULL DEFAULT 2,
                     use_rag BOOLEAN NOT NULL DEFAULT FALSE,
-                    use_wave BOOLEAN NOT NULL DEFAULT FALSE,
                     status VARCHAR(30) NOT NULL DEFAULT 'queued',
                     error_message TEXT NULL,
                     created_at DATETIME NOT NULL,
@@ -633,17 +639,8 @@ def init_db():
                 )
             """)
             ensure_column(cursor, "browser_remediation_requests", "configuration_json", "TEXT NULL")
-            builtins=remediation_builtin_templates()
-            builtin_names=[]
-            for name,page_type,description,markup in builtins:
-                builtin_names.append(name)
-                cursor.execute("SELECT id FROM remediation_templates WHERE name=%s AND is_builtin=TRUE LIMIT 1",(name,))
-                existing=cursor.fetchone()
-                if existing:
-                    cursor.execute("UPDATE remediation_templates SET page_type=%s,description=%s,html_template=%s,updated_at=NOW() WHERE id=%s",(page_type,description,markup,existing[0]))
-                else:
-                    cursor.execute("INSERT INTO remediation_templates (name,page_type,description,html_template,is_builtin,created_at,updated_at) VALUES (%s,%s,%s,%s,TRUE,NOW(),NOW())",(name,page_type,description,markup))
-            cursor.execute("DELETE FROM remediation_templates WHERE is_builtin=TRUE AND name NOT IN ("+",".join(["%s"]*len(builtin_names))+")",builtin_names)
+            # Legacy template rows are preserved solely for historical report/import compatibility.
+            # No template catalogue is seeded, selected or updated by current runs.
 
             cursor.execute("""
                 CREATE TABLE IF NOT EXISTS comparison_studies (
@@ -676,11 +673,6 @@ def init_db():
                     axe_moderate INT NULL,
                     axe_minor INT NULL,
                     lighthouse_score INT NULL,
-                    wave_errors INT NULL,
-                    wave_contrast_errors INT NULL,
-                    wave_alerts INT NULL,
-                    wave_features INT NULL,
-                    wave_aim_score FLOAT NULL,
                     semantic_findings_count INT NULL,
                     semantic_risk_level VARCHAR(50) NULL,
                     semantic_provider VARCHAR(50) NULL,
@@ -692,8 +684,6 @@ def init_db():
                 )
             """)
             comparison_columns = {
-                "wave_alerts": "INT NULL",
-                "wave_features": "INT NULL",
                 "semantic_total_tokens": "INT NULL",
                 "group_label_2": "VARCHAR(100) NULL",
                 "sort_order": "INT NOT NULL DEFAULT 0",
@@ -705,6 +695,8 @@ def init_db():
             }
             for column_name, definition in comparison_columns.items():
                 ensure_column(cursor, "comparison_members", column_name, definition)
+            from ibm_metrics import ensure_comparison_columns
+            ensure_comparison_columns(cursor, ensure_column)
             cursor.execute("""
                 UPDATE comparison_members m
                 JOIN experiments e ON e.id = m.source_experiment_id
@@ -726,12 +718,23 @@ def init_db():
                 WHERE r.display_name IS NULL OR r.display_name = ''
             """)
 
+            import projects
+            projects.ensure_schema(cursor, ensure_column)
+
+            # Columns of retired features: WAVE (15 Dec 2026) and archived projects (20 Dec 2026).
+            for table_name, column_name in RETIRED_COLUMNS:
+                drop_column(cursor, table_name, column_name)
+
             conn.commit()
             cursor.close()
             conn.close()
             return
 
-        except Error:
+        except Error as error:
+            # A statement the schema cannot run never succeeds by waiting; only the server's start does.
+            if isinstance(error, mysql.connector.ProgrammingError) and error.errno not in (1045, 1049):
+                raise
+            failure = error
             time.sleep(2)
 
-    raise RuntimeError("No fue posible conectar con MySQL después de varios intentos.")
+    raise RuntimeError("MySQL could not be reached after several attempts.") from failure

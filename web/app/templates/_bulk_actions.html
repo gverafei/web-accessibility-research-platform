@@ -1,0 +1,14 @@
+{# Bulk actions on the selected records; the menu appears only while something is selected (history_selection.js). #}
+{% macro bulk_menu(actions) -%}
+<div class="dropdown list-bulk-actions" data-history-bulk hidden>
+  <button class="btn btn-sm btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 6 1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6h9M11 12h9M11 18h9"/></svg><span>{{ _('Selected') }}</span><span class="list-bulk-count" data-history-selection-count aria-live="polite" hidden></span></button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    {% for action in actions %}
+    {% if action.divider %}<li><hr class="dropdown-divider"></li>{% endif %}
+    <li><button class="dropdown-item{% if action.danger %} is-danger{% endif %}" type="submit" formaction="{{ action.url }}"{% if action.download %} data-bulk-download{% endif %}{% if action.confirm %} data-bulk-confirm="{{ action.confirm }}" data-bulk-confirm-label="{{ action.confirm_label or _('Delete') }}"{% endif %}{% if action.cascade %} data-bulk-cascade="{{ action.cascade }}"{% endif %}>{{ action.icon|safe }}<span>{{ action.label }}</span></button></li>
+    {% endfor %}
+  </ul>
+</div>
+{%- endmacro %}
+{% set bulk_icon_export %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg>{% endset %}
+{% set bulk_icon_delete %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></svg>{% endset %}

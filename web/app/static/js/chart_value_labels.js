@@ -1,6 +1,10 @@
 /* Shared labels for ordinary numeric bars; dense charts keep their tooltips. */
 (function (root) {
     'use strict';
+    // Latin American Spanish writes 1,234.5; plain 'es' would write 1.234,5 as in Spain.
+    const language = root.document?.documentElement.lang || 'en';
+    const numberLocale = language === 'es' ? 'es-MX' : language;
+    if (root.Chart?.defaults) root.Chart.defaults.locale = numberLocale;
     const plugin = {
         id: 'barValueLabels',
         afterDatasetsDraw(chart) {
@@ -23,7 +27,7 @@
                     const horizontal = bar.horizontal;
                     const thickness = horizontal ? bar.height : bar.width;
                     const length = Math.abs((horizontal ? bar.x : bar.y) - bar.base);
-                    const text = value.toLocaleString(root.document?.documentElement.lang || 'en',
+                    const text = value.toLocaleString(numberLocale,
                         {maximumFractionDigits: 2});
                     const width = ctx.measureText(text).width + 8, height = 18;
                     const stacked = meta.vScale?.options.stacked;

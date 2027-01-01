@@ -22,7 +22,7 @@
         }
         async function load(href, recovered = false, control = null) {
             const url = new URL(href, env.location.href);
-            if (url.origin !== env.location.origin || url.pathname !== '/rag-act') return;
+            if (url.origin !== env.location.origin || url.pathname !== new URL(form.action, env.location.href).pathname) return;
             invalidate();
             finishBusy = env.warpButtonBusy?.(control);
             const mine = revision;

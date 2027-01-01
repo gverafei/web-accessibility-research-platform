@@ -1,0 +1,4 @@
+{# One sidebar entry («Catálogos») for the read-only catalogues; tabs switch between them. #}
+<nav class="catalog-tabs" aria-label="{{ _('Catalogs') }}">
+{% for endpoint,label in [('taxonomy.index',_('Taxonomy')),('components.skills',_('Skills')),('components.tools',_('Tools')),('components.agents',_('Agents'))] %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint==endpoint %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>

@@ -7,14 +7,13 @@ from remediation_model_choices import (default_catalog, validate_catalog, model_
 
 class DynamicCatalogueTests(unittest.TestCase):
     def settings(self, choices):
-        return {'remediation_model_catalog_json': json.dumps(choices)}
+        return {'remediation_model_catalog_json': json.dumps(choices),
+                'generative_model_metadata_json': json.dumps({c['model']: dict(c, model=c['model']) for c in choices})}
 
     def test_fresh_installation_has_current_models_and_one_green_luna_default(self):
         choices = configured_catalog({'remediation_model_catalog_json': ''})
         self.assertEqual({c['model'] for c in choices}, {
-            'meta-llama/llama-4-maverick', 'qwen/qwen3-coder-plus',
-            'openai/gpt-6-luna', 'google/gemini-3.8-flash',
-            'openai/gpt-6.1-sol', 'openai/gpt-6-astra', 'anthropic/claude-opus-5.5',
+            'openai/gpt-6-luna', 'openai/gpt-6.1-sol',
         })
         defaults = [c for c in choices if c['is_default']]
         self.assertEqual(len(defaults), 1)
@@ -27,17 +26,17 @@ class DynamicCatalogueTests(unittest.TestCase):
         self.assertEqual([c['id'] for c in configured_catalog(self.settings(saved))], ['researcher-model'])
 
     def test_saved_older_sol_remains_selectable_without_being_bundled(self):
-        saved = [dict(default_catalog()[5], id='openai/gpt-6-sol',
+        saved = [dict(default_catalog()[2], id='openai/gpt-6-sol',
                       model='openai/gpt-6-sol', label='GPT-6 Sol')]
-        self.assertEqual(model_choice('openai/gpt-6-sol', self.settings(saved))['model'],
-                         'openai/gpt-6-sol')
+        self.assertEqual(model_choice('openai/gpt-6-sol', self.settings(saved))['model'], 'openai/gpt-6-sol')
+        self.assertTrue(configured_catalog(self.settings(saved))[0]['enabled'])
         self.assertNotIn('openai/gpt-6-sol', {choice['model'] for choice in default_catalog()})
 
     def test_unknown_future_model_works_without_a_code_change(self):
         choice = dict(default_catalog()[2], id='my-lola', model='openai/gpt-lola-6.1', label='GPT Lola 6.1')
         settings = self.settings([choice])
-        self.assertEqual(model_choices(settings)[0]['model'], 'openai/gpt-lola-6.1')
-        self.assertEqual(model_choice('my-lola', settings)['reasoning_effort'], 'low')
+        self.assertEqual([c['model'] for c in model_choices(settings)], ['openai/gpt-lola-6.1'])
+        self.assertEqual(configured_catalog(settings)[0]['model'], 'openai/gpt-lola-6.1')
 
     def test_disabled_choices_do_not_appear_and_order_is_preserved(self):
         choices = default_catalog()
@@ -58,28 +57,31 @@ class DynamicCatalogueTests(unittest.TestCase):
         base = default_catalog()[0]
         for choices in ([], [base, base], [dict(base, model='openrouter/auto')],
                         [dict(base, color='red')], [dict(base, enabled=False)],
-                        [dict(base, reasoning_effort='high')], [dict(base, id='<script>')]):
+                        [dict(base, reasoning_effort='unsupported')], [dict(base, id='<script>')]):
             with self.subTest(choices=choices), self.assertRaises(ValueError):
                 validate_catalog(choices)
 
-    def test_discovery_reads_metadata_without_generation_or_pricing(self):
+    def test_discovery_reads_capabilities_and_prices_without_generation(self):
         response = MagicMock()
         response.json.return_value = {'data': [{'id': 'future/lola-6.1', 'name': 'Lola',
-            'supported_parameters': ['reasoning', 'temperature'], 'context_length': 32000,
+            'supported_parameters': ['reasoning', 'temperature', 'response_format', 'max_tokens'], 'context_length': 32000, 'pricing': {'prompt':'0.000001','completion':'0.000002'},
             'architecture': {'input_modalities': ['text','image'], 'output_modalities': ['text']}}]}
         with patch('remediation_model_choices.requests.get', return_value=response) as get:
             models = discover_models({'openrouter_base_url':'https://example.org/api', 'openrouter_api_key':'test'})
         self.assertTrue(models[0]['vision'])
         self.assertTrue(models[0]['reasoning_supported'])
-        self.assertNotIn('pricing', models[0])
+        self.assertEqual(models[0]['input_usd_per_million'], 1)
+        self.assertEqual(models[0]['output_usd_per_million'], 2)
         self.assertEqual(get.call_args.args[0], 'https://example.org/api/models')
 
     def test_catalogue_endpoint_saves_only_valid_configuration(self):
         from main import app
+        client=app.test_client()
+        with client.session_transaction() as session: session['csrf_token']='fixture-catalog-token'
         with patch('routes.model_catalog.save_settings') as save:
-            response = app.test_client().post('/configuration/models', json={'choices': default_catalog()})
+            response = client.post('/configuration/models', headers={'X-CSRF-Token':'fixture-catalog-token'}, json={'choices': default_catalog()})
             self.assertEqual(response.status_code, 200)
             save.assert_called_once()
-            response = app.test_client().post('/configuration/models', json={'choices': []})
+            response = client.post('/configuration/models', headers={'X-CSRF-Token':'fixture-catalog-token'}, json={'choices': []})
             self.assertEqual(response.status_code, 400)
             self.assertEqual(save.call_count, 1)

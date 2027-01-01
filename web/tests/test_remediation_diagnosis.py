@@ -4,6 +4,19 @@ from remediation_approaches import APPROACHES
 
 
 class PatchDiagnosisTests(unittest.TestCase):
+    def test_regeneration_uses_selected_capture_and_keeps_rendered_inventory(self):
+        from pathlib import Path
+        source=(Path(__file__).parents[1]/'app'/'remediation_jobs.py').read_text()
+        block=source.split('            if initial_regeneration:\n',1)[1].split('            if len(prompt)',1)[0]
+        self.assertIn('content=source',block)
+        self.assertIn('markdown_representation(source,source_base',block)
+        self.assertIn('markdown_quality(source,content,source_base)',block)
+        self.assertIn('reference_document=source',block)
+        self.assertIn('source_inventory=inventory',block)
+        self.assertIn('visual_references=initial_visual',block)
+        self.assertNotIn('content=rendered_source',block)
+        self.assertNotIn("not in REGENERATION_MODES and",source.split('select_captured_patch_source(source,rendered_source',1)[0].rsplit('        if ',1)[-1])
+
     def test_all_patch_levels_are_diagnosed_but_not_initial_one_shot(self):
         for step in range(1,6): self.assertFalse(diagnosis_needed(False,False))
         self.assertTrue(diagnosis_needed(False,False,stagnant=True))
@@ -40,19 +53,31 @@ class PatchDiagnosisTests(unittest.TestCase):
         self.assertEqual(len(grounded_diagnosis(proposal,source,[{'rule':'color-contrast','nodes':[{'target':['#other']}]}])['findings']),0)
         with self.assertRaises(ValueError): grounded_diagnosis({'findings':'wrong'},source,[])
 
-    def test_no_optional_specialist_review_remains(self):
-        from pathlib import Path
-        import remediation_jobs
-        source=Path(remediation_jobs.__file__).read_text()
-        self.assertNotIn('def specialist_reviews',source)
-        self.assertNotIn('pinned_reviewer',source)
-        self.assertIn('diagnosis_needed(single_shot,initial_regeneration,reconstruct,local_generator,',source)
 
     def test_regeneration_refinement_compares_candidate_and_source_captures(self):
         from pathlib import Path
         import remediation_jobs
         source=Path(remediation_jobs.__file__).read_text()
-        self.assertIn('candidate_capture=screenshot_message(best_screenshot_path)',source)
+        self.assertIn("candidate_path=branch_capture(bridge.store,bridge.state['branch'],base_document)",source)
+        self.assertIn('candidate_capture=screenshot_message(candidate_path)',source)
         self.assertIn('source_capture=screenshot_message(run.get("source_screenshot_path"))',source)
         self.assertIn('the first attached capture is the best regenerated page',source)
         self.assertIn('The second, when present, is the immutable original capture',source)
+
+class AdvisoryCompletionTest(unittest.TestCase):
+    def test_truncated_advice_preserves_paid_usage_and_allows_generation(self):
+        from remediation_diagnosis import advisory_diagnosis_call
+        from harness.contracts import ModelOutputIncomplete
+        usage = (13949, 1200, .00234355, 3.0, 'openai/gpt-6-luna')
+        def truncated():
+            raise ModelOutputIncomplete('length', usage)
+        self.assertEqual(advisory_diagnosis_call(truncated), (None, *usage))
+
+    def test_refusal_and_transport_failures_are_not_treated_as_advice(self):
+        from remediation_diagnosis import advisory_diagnosis_call
+        from harness.contracts import ModelOutputIncomplete
+        for error in (ModelOutputIncomplete('refused',(0,0,0,0,'model')), ConnectionError('offline')):
+            def failed():
+                raise error
+            with self.assertRaises(type(error)):
+                advisory_diagnosis_call(failed)

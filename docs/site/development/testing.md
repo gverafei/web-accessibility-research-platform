@@ -4,37 +4,42 @@ Verification should match the change's risk. Documentation builds do not make pa
 
 ## Web suite
 
-From a Python environment with the web requirements installed:
+Build the images, compile the translations into the source folder, then run the suite in a disposable container with the current sources mounted read-only:
 
 ```bash
-pybabel compile -d web/app/translations
-python -m unittest discover -s web/tests -q
-git diff --check
+docker compose build
+docker compose run --rm --no-deps web pybabel compile -d /app/translations
+docker run --rm --env HARNESS_TESTING=1 --env PYTHONPATH=/web/app \
+  --volume "$PWD/web:/web:ro" \
+  --volume "$PWD/dataset_server:/dataset_server:ro" \
+  --volume "$PWD/evaluator:/evaluator:ro" \
+  --workdir /web/tests a11yresearch-web \
+  python -m unittest discover -q -s . -p 'test_*.py'
 ```
 
-For the Docker environment, mount the repository at `/workspace` so the suite sees current tests rather than a stale container copy:
-
-```bash
-docker compose run --rm --no-deps \
-  --volume "$PWD:/workspace:ro" --workdir /workspace \
-  web sh -c 'pybabel compile -d /app/translations && python -m unittest discover -s web/tests -q'
-```
-
-This creates a one-off **web test container**, not another remediation worker. Build the web image first if needed. Review the tests before running them against important live research state.
+This starts no second worker and touches no research data.
 
 ## Evaluator and extension
 
+The evaluator tests run in the evaluator image, which holds the evaluator sources from the last build:
+
 ```bash
-docker compose exec evaluator npm test
+docker run --rm --init --tmpfs /results --volume "$PWD/web:/web:ro" \
+  a11yresearch-evaluator sh -c 'node --test --test-concurrency=4 tests/*.test.js'
+```
+
+The extension and web JavaScript tests need Node on the host:
+
+```bash
 node --test browser_extension/tests/*.test.cjs
 node --test web/tests/*.cjs
 ```
 
-Browser controls still need a real UI check after reloading the extension. A mocked API test alone does not verify a side panel in every Chromium-derived browser.
+Browser controls still need a real UI check after reloading the extension. A mocked API test does not verify a side panel in every Chromium-derived browser.
 
 ## Remediation test coverage
 
-The remediation suites cover source preservation, usage accounting, evaluator errors, candidate selection and rollback, tool/skill versions and retrieval evidence. They also exercise catalogue validation, reasoning controls, unavailable providers, malformed operations, budget stops and frozen target settings. Model responses in regression tests use controlled fixtures.
+The remediation suites cover source preservation, usage accounting, evaluator errors, candidate selection and rollback, tool/skill versions and retrieval evidence. They also exercise catalogue validation, reasoning controls, unavailable providers, malformed operations, budget stops and frozen target settings, project isolation and translations. Model responses in regression tests use controlled fixtures.
 
 ## Documentation checks
 

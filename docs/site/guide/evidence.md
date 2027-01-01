@@ -8,15 +8,15 @@ Inspect an iteration for:
 
 - Its prompt/feedback and generation configuration.
 - The candidate HTML and screenshot, when successfully produced.
-- Axe/Lighthouse measurements and tool metadata.
+- Axe, IBM Equal Access and Lighthouse measurements and tool metadata.
 - Tokens, recorded model charges and processing seconds.
-- DOM divergence, content retention and visual evidence.
+- DOM divergence, content retention and the visual verdict, when performed.
 - Applied/skipped patch operations and preservation warnings.
 - Retrieved ACT sources and actual context supplied.
 - The decision to accept, retain, refine or roll back.
 - Activated skill IDs, versions/digests and typed tool activity.
 
-The run identifies its retained iteration, which can differ from the last generated candidate after a rollback. Its recorded Axe and Lighthouse measurements support the acceptance decision.
+The run identifies its retained iteration, which can differ from the last generated candidate after a rollback. Its recorded measurements and checks support the acceptance decision. The report also offers a technical JSON download.
 
 ## Agentic activity log
 

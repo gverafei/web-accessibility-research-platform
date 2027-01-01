@@ -9,9 +9,13 @@ class AdaptiveRemediationTests(unittest.TestCase):
         self.assertEqual(len(_bounded_progress('x' * 900)), 500)
         self.assertEqual(_bounded_progress(None), '')
 
-    def test_rag_waits_for_a_measured_failure(self):
+    def test_rag_uses_measured_source_from_first_repair(self):
         self.assertEqual(rag_activation(True, 1, [{'rule': 'label'}], []),
-                         (False, 'awaiting_first_measurement'))
+                         (True, 'measured_failure'))
+        self.assertEqual(rag_activation(True, 1, [], []),
+                         (False, 'no_measured_failure'))
+        self.assertEqual(rag_activation(True, 1, [], [{'id': 'contrast'}]),
+                         (True, 'measured_failure'))
         self.assertEqual(rag_activation(True, 2, [], []),
                          (False, 'no_measured_failure'))
         self.assertEqual(rag_activation(True, 2, [{'rule': 'label'}], []),

@@ -2,6 +2,7 @@ import importlib
 import sys
 import types
 import unittest
+from unittest.mock import Mock, patch
 from flask import render_template
 from pathlib import Path
 
@@ -22,18 +23,18 @@ class InternationalizationTestCase(unittest.TestCase):
         self.client = main.app.test_client()
 
     def test_english_is_the_default_language(self):
-        response = self.client.get("/acquisition/new")
+        response = self.client.get("/remediation/launch")
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'<html lang="en" data-theme="light" data-theme-choice="light">', response.data)
-        self.assertIn(b"New acquisition", response.data)
+        self.assertIn(b"Enter the target URLs to start remediation.", response.data)
 
     def test_language_can_be_changed_to_spanish(self):
-        response = self.client.get("/language/es?next=/acquisition/new", follow_redirects=True)
+        response = self.client.get("/language/es?next=/remediation/launch", follow_redirects=True)
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'<html lang="es" data-theme="light" data-theme-choice="light">', response.data)
-        self.assertIn("Nueva adquisición".encode(), response.data)
+        self.assertIn("Iniciar remediación".encode(), response.data)
 
     def test_language_redirect_does_not_accept_external_targets(self):
         response = self.client.get(
@@ -55,19 +56,30 @@ class InternationalizationTestCase(unittest.TestCase):
                 costs={"evaluation": 0, "remediation": 0, "total": 0},
                 insights={"most_used_model": {}, "most_used_strategy": {},
                           "value_model": {}, "accessibility_model": {}},
-                recent_evaluations=[], recent_remediations=[],
             )
-            self.assertIn("La investigación en accesibilidad web de un vistazo", html)
-            self.assertIn("Evaluaciones recientes", html)
+            self.assertIn("A11yResearch", html)
+            self.assertIn("Actividad de remediación · estrategias", html)
+            self.assertNotIn("activity-recent", html)
             self.assertIn("Costo de remediación", html)
             self.assertNotIn("Web accessibility research at a glance", html)
 
+    def test_dashboard_does_not_query_removed_recent_lists(self):
+        connection = Mock()
+        with patch('routes.experiments.get_connection', return_value=connection), \
+                patch('dashboard_activity.activity', return_value={}) as activity:
+            response = self.client.get('/analytics')
+        self.assertEqual(response.status_code, 200)
+        activity.assert_called_once()
+        connection.cursor.return_value.execute.assert_not_called()
+        connection.cursor.return_value.close.assert_called_once()
+        connection.close.assert_called_once()
+
     def test_theme_can_be_changed_for_the_browser_session(self):
-        response = self.client.get("/theme/dark?next=/acquisition/new", follow_redirects=True)
+        response = self.client.get("/theme/dark?next=/remediation/launch", follow_redirects=True)
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'<html lang="en" data-theme="dark" data-theme-choice="dark">', response.data)
-        self.assertIn(b'class="nav-utility dropdown-toggle"', response.data)
+        self.assertIn(b'class="nav-utility theme-cycle"', response.data)
 
     def test_theme_redirect_does_not_accept_external_targets(self):
         response = self.client.get(
@@ -86,15 +98,41 @@ class InternationalizationTestCase(unittest.TestCase):
             with self.client.session_transaction() as session:
                 self.assertEqual(session["ui_theme"], theme)
 
+    def test_readonly_preview_allows_theme_preferences_but_rejects_task_writes(self):
+        with patch.dict('os.environ', {'HARNESS_READ_ONLY': '1'}):
+            app = main.create_app({'TESTING': True})
+        client = app.test_client()
+        self.assertEqual(client.post('/theme/dark').status_code, 200)
+        self.assertEqual(client.post('/remediation/launch').status_code, 403)
+
     def test_theme_control_is_icon_only_and_not_a_dropdown(self):
-        response = self.client.get("/acquisition/new")
+        response = self.client.get("/remediation/launch")
         self.assertIn(b'id="themeCycle"', response.data)
         self.assertIn(b'data-theme-icon="system"', response.data)
         self.assertNotIn(b'aria-label="Color theme" data-bs-toggle', response.data)
-        self.assertNotIn(b'next=/acquisition/new">Light</a>', response.data)
+        self.assertNotIn(b'next=/">Light</a>', response.data)
 
     def test_unknown_theme_still_defaults_to_light(self):
         self.assertEqual(self.client.post("/theme/invalid").json, {"theme": "light"})
+
+    def test_language_switch_retains_the_report_and_query_filters(self):
+        from bs4 import BeautifulSoup
+        from urllib.parse import parse_qs, urlsplit
+        for location in ('/remediation/1326', '/evaluations?q=uv.mx&size=20'):
+            with main.app.test_request_context(location):
+                html = render_template('base.html')
+            link = BeautifulSoup(html, 'html.parser').select_one('a[aria-label="Change language"]')['href']
+            self.assertEqual(parse_qs(urlsplit(link).query)['next'], [location])
+            response = self.client.get(link)
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(response.headers['Location'], location)
+
+    def test_readonly_mode_is_not_shown_in_the_header(self):
+        with patch.dict('os.environ', {'HARNESS_READ_ONLY': '1'}):
+            app = main.create_app({'TESTING': True})
+        response = app.test_client().get('/remediation/launch')
+        self.assertNotIn(b'Read-only preview', response.data)
+        self.assertIn(b'Enter the target URLs to start remediation.', response.data)
 
 
 if __name__ == "__main__":

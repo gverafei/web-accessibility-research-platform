@@ -18,7 +18,7 @@
   {% else %}
   <div class="report-action-group"><span>{{ _('Export') }}</span><div>
     {{ csv_export(url_for('experiments.download_experiment_csv', experiment_id=experiment.id)) }}
-    {{ portable_export(url_for('experiments.download_experiment_json', experiment_id=experiment.id)) }}
+    {{ portable_export(url_for('platform.export_evaluation', experiment_id=experiment.id)) }}
   </div></div>
   {% endif %}
 {% endset %}
@@ -28,7 +28,8 @@
   <span>{{ sources.get(experiment.source_type, experiment.source_type or _('Not recorded')) }}</span>
   <span>{{ standards.get(experiment.axe_standard, experiment.axe_standard or _('Not recorded')) }}</span>
   <span>{{ _('Best Practices') }}: {{ _('Enabled') if experiment.axe_include_best_practices else _('Disabled') }}</span>
-  <span>WAVE: {{ _('Enabled') if experiment.include_wave else _('Disabled') }}</span>
+  <span>{{ _('Window') }}: {{ experiment.viewport or '1920x1080' }}</span>
+  {% if 'keep_blocked_pages' in (experiment.acquisition_quality_policy or '')|string %}<span>{{ _('Blocked pages') }}: {{ _('capture kept') }}</span>{% endif %}
   <span>{{ _('Stored-result reuse') }}: {{ _('Enabled') if experiment.reuse_cached_results else _('Disabled') }}</span>
 {% endset %}
 {{ report_heading(_('Evaluation') ~ ' #' ~ experiment.id, experiment.title, metadata, actions, tags) }}

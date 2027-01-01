@@ -48,3 +48,12 @@ test('ordinary narrow bars show labels in available category space',()=>{
     assert.equal(draw([28.18],{thickness:32,stacked:true}).labels.length,0);
     assert.equal(draw([28.18,40.13],{thickness:32,spacing:20}).labels.length,1);
 });
+
+test('Spanish numbers use the decimal point of Latin America', () => {
+  for (const file of ['chart_value_labels.js', 'dashboard_activity.js']) {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../app/static/js', file), 'utf8');
+    assert.match(source, /numberLocale = .*=== 'es' \? 'es-MX'/);
+    assert.doesNotMatch(source, /(?:toLocaleString|NumberFormat)\([^)]*\.lang/);
+  }
+  assert.equal((1234.5).toLocaleString('es-MX'), '1,234.5');
+});

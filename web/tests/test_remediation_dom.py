@@ -1,6 +1,6 @@
 import unittest
 
-from remediation_jobs import apply_deterministic_repairs, apply_repair_plan, absolutize_resources, candidate_gate_distance, compact_html, concise_english_summary, content_retention, document_base_url, dom_change_summary, dom_distance, parse_json_response, preservation_instruction, repair_context, template_pattern_context, visual_similarity
+from remediation_jobs import apply_deterministic_repairs, apply_repair_plan, absolutize_resources, candidate_gate_distance, compact_html, concise_english_summary, content_retention, document_base_url, dom_change_summary, dom_distance, parse_json_response, preservation_instruction, repair_context, visual_similarity
 
 
 class RemediationDomDistanceTests(unittest.TestCase):
@@ -210,8 +210,17 @@ class RemediationDomDistanceTests(unittest.TestCase):
         ],[{"audit":"label-content-name-mismatch","items":[{"selector":"a.more"}]}])
         self.assertNotIn('body role=',candidate)
         self.assertIn('color: #000000 !important',candidate)
-        self.assertNotIn('aria-label=',candidate)
-        self.assertEqual(len(repairs),3)
+        self.assertIn('aria-label="Article title"',candidate)
+        self.assertEqual(len(repairs),2)
+
+    def test_current_policies_never_apply_unrequested_mechanical_edits(self):
+        from remediation_interventions import VERSION
+        source='<ul role="list"><li role="tabpanel"><a aria-label="Shopping bag"><span aria-hidden="true">Icon text</span></a></li></ul>'
+        candidate,repairs=apply_deterministic_repairs(source,
+            [{'rule':'aria-required-children','nodes':[{'target':['ul']}]}],
+            [{'audit':'label-content-name-mismatch','items':[{'selector':'a'}]}],intervention_version=VERSION)
+        self.assertEqual(candidate,source)
+        self.assertEqual(repairs,[])
 
     def test_deterministic_repairs_resolve_measured_protected_block_roles_and_names(self):
         source='''<html><body><a id="empty" href="https://example.test/help"></a>
@@ -238,11 +247,6 @@ class RemediationDomDistanceTests(unittest.TestCase):
         self.assertIn('<button id=\\"save\\">',context)
         self.assertIn('independent_page_overview',context)
 
-    def test_template_is_reduced_to_relevant_component_pattern(self):
-        template='<html><body><nav>Navigation</nav><main><form><label for="q">Query</label><input id="q"></form></main><footer>Footer</footer></body></html>'
-        context=template_pattern_context(template,'Accessible form',[{"rule":"label"}])
-        self.assertIn('<form>',context)
-        self.assertNotIn('<footer>',context)
 
     def test_agent_summaries_are_short_and_do_not_render_chinese(self):
         self.assertLessEqual(len(concise_english_summary("word " * 100)),261)

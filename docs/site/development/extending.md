@@ -10,20 +10,20 @@ Provider integrations use the selected choice ID and its frozen configuration in
 
 ## Add a typed tool
 
-1. Define a versioned `ToolContract` with required input keys and output type.
-2. Register a real handler in the runtime binding layer.
+1. Add a versioned `ToolContract` with required input keys and output type to `web/app/remediation_tools.py`.
+2. Register a real handler in `web/app/remediation_jobs.py`.
 3. Validate the handler's selectors, paths, limits and candidate mutation scope.
-4. Persist invocation/version/error evidence.
+4. Persist invocation, version and error evidence.
 5. Add contract and failure-path tests.
-6. If a skill can use it, update that skill's tool list and version.
+6. If a skill uses it, update that skill's tool list and version.
 
 See the executable [registry example](../technical/agent-runtime.md). The typed registry checks basic structure; it does not replace domain validation or sandboxing.
 
 ## Add or change a runtime skill
 
-Modify `agent_skills/manifest.json`, retaining complete ID/version/stages/steps/tools/instruction/sources fields. Cite primary procedure sources where applicable and distinguish platform-authored guidance. Verify the catalogue computes the new digest and that activated skill evidence appears in iterations.
+The skill manifests are in `web/app/agent_skills/`. `skill_manifest()` in `web/app/remediation_interventions.py` selects the manifest for an intervention version; the current one is `manifest-four-fixed-v3.json`. Keep the complete ID, version, stages, steps, tools, instruction and sources fields. Cite primary procedure sources where applicable and distinguish platform-authored guidance. Verify that the catalogue computes the new digest and that the skill evidence appears in iterations. The **Skills** catalogue page shows the current manifest.
 
-A runtime procedure changes only when its manifest entry and implementation change. Editing a documentation page does not activate a new procedure in an experiment.
+A runtime procedure changes only when its manifest entry and implementation change. Editing a documentation page does not.
 
 ## Add a measurement
 
@@ -43,13 +43,8 @@ Database/schema changes, export format changes, new worker concurrency and chang
 
 ## Shared interface styling
 
-Reuse the shared controls and semantic colors across screens. The component
-skin in `web/app/static/css/theme.css` loads after page styles. Run
-`python web/tools/sync_theme_assets.py` after editing it: the extension packages
-an identical local copy rather than loading styles from the backend.
+Reuse the shared controls and semantic colors across screens, in `web/app/static/css/theme.css` and `components.css`. The browser extension keeps its own copy of the colors in `browser_extension/sidepanel.css`; `browser_extension/tests/design.test.cjs` fails when they stop matching. Check focus, disabled and hover states, responsive layouts and both themes when changing a shared component.
 
-Light uses soft fills and outlined components; dark shares those roles with
-adjusted contrast. Remediation model and intervention slider cards are exempt:
-keep their own palette, range widgets and typography in both interfaces.
-Avoid redefining their inherited tokens. Check focus, disabled/hover states,
-responsive layouts and both themes when changing a shared component.
+## Interface text
+
+The interface is available in English and Spanish. Mark new strings for translation and add the Spanish text to `web/app/translations/es/LC_MESSAGES/messages.po`.

@@ -1,0 +1,9 @@
+{# ibm: IBM Equal Access violations (main count); ibm_score: its status percentage, comparable with Lighthouse. #}
+{% macro score_chips(axe, lighthouse, state_class='', ibm=none, ibm_score=none) -%}
+<div class="remediated-result {{ state_class }}">
+  <span><small>Axe</small><strong>{{ axe if axe is not none else '—' }}</strong></span>
+  {% if ibm is not none %}<span class="ibm-chip" title="IBM Equal Access"><small>IBM</small><strong>{{ ibm }}</strong></span>{% endif %}
+  {% if ibm_score is not none %}<span class="ibm-chip" title="{{ _('IBM status: elements without violations or items to review') }}"><small>{{ _('IBM status') }}</small><strong>{{ '%g'|format(ibm_score) }}%</strong></span>{% endif %}
+  <span><small>Lighthouse</small><strong>{{ '%g'|format(lighthouse) if lighthouse is not none else '—' }}</strong></span>
+</div>
+{%- endmacro %}

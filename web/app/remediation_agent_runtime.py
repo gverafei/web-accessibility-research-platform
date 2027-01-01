@@ -7,7 +7,7 @@ from remediation_tool_registry import ToolRegistry
 
 
 TRANSITIONS = {
-    'init': {'acquire'}, 'acquire': {'transform'}, 'transform': {'prompt'},
+    'init': {'acquire'}, 'acquire': {'transform'}, 'transform': {'prompt','complete'},
     'prompt': {'generate','complete'}, 'generate': {'evaluate','decide','complete'},
     'evaluate': {'decide','complete'}, 'decide': {'prompt','complete'}, 'complete': set()
 }
@@ -24,6 +24,16 @@ class AgentRuntime:
     state: str = 'init'
     transitions: list = field(default_factory=list)
     activated: dict = field(default_factory=dict)
+    task_records: list = field(default_factory=list)
+
+    def perform(self, name, handler, input_keys=()):
+        from remediation_task_agents import TASKS, TaskAgent
+        previous = getattr(self, 'active_task_name', None)
+        self.active_task_name = name
+        try:
+            return TaskAgent(TASKS[name]).execute(handler, input_keys, self.task_records)
+        finally:
+            self.active_task_name = previous
 
     def move(self, target, iteration=None, reason=None):
         if target == self.state: return
@@ -49,4 +59,5 @@ class AgentRuntime:
             'activated_skills':[skill.evidence() for skill in self.activated.values()],
             'tool_contracts':self.tools.contracts(),
             'tool_invocations':list(self.tools.records[tool_record_start:]),
+            'agent_tasks':list(self.task_records),
             'transitions':list(self.transitions)}

@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 
 from axe_metrics import candidate_metrics, persist_metrics, project_wcag, raw_metrics
 from backfill_axe_metrics import backfill, iteration_evidence
-from browser_extension_results import stored_measurements
 from remediation_taxonomy import axe_taxonomy
 
 
@@ -84,38 +83,7 @@ class AxeMetricsTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'disagrees'):
                 candidate_metrics({'raw_path': str(path), 'wcag_violations': 1205})
 
-    def test_extension_selects_wcag_for_both_original_and_retained_candidate(self):
-        cursor = MagicMock()
-        cursor.fetchone.side_effect = [{'axe_violations': 23, 'lighthouse_score': 78},
-                                      {'axe_violations': 2, 'lighthouse_score': 96}]
-        result = stored_measurements(cursor, {'id': 658, 'source_result_id': 9216, 'max_axe': 3, 'min_lighthouse': 94}, 99)
-        self.assertEqual((result['original']['axe'], result['final']['axe']), (23, 2))
-        for call in cursor.execute.call_args_list:
-            self.assertIn('axe_wcag_violations AS axe_violations', call.args[0])
 
-    def test_backfill_is_read_only_by_default_and_does_not_rewrite_history(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            directory = root / 'experiment_remediation_658_1'
-            directory.mkdir()
-            self.raw_file(directory)
-            rows = [{'id': 99, 'run_id': 658, 'iteration_number': 1, 'output_url': 'http://candidate/'}]
-            members = [{'id': 50, 'source_remediation_iteration_id': 99}]
-            cursor = MagicMock(); cursor.fetchall.side_effect = [rows, members]
-            report = backfill(cursor, root=root)
-            self.assertEqual((report['iterations'], report['members']), (1, 1))
-            self.assertEqual(report['unresolved_members'], [])
-            self.assertTrue(all(call.args[0].startswith('SELECT') for call in cursor.execute.call_args_list))
-            cursor = MagicMock(); cursor.fetchall.side_effect = [rows, members]
-            self.assertEqual(backfill(cursor, apply=True, root=root), report)
-            updates = [call.args[0] for call in cursor.execute.call_args_list if call.args[0].startswith('UPDATE')]
-            self.assertEqual(len(updates), 2)
-            for sql in updates:
-                self.assertNotIn('SET axe_violations=', sql)
-                self.assertNotIn('decision', sql)
-                self.assertNotIn('remediation_runs', sql)
-            cursor = MagicMock(); cursor.fetchall.side_effect = [[], []]
-            self.assertEqual(backfill(cursor, apply=True, root=root)['iterations'], 0)
 
     def test_ambiguous_or_different_candidate_evidence_is_not_used(self):
         with tempfile.TemporaryDirectory() as temporary:

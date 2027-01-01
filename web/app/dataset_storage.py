@@ -195,19 +195,6 @@ def import_dataset(archive, html_files, manifest, title, resource_policy):
         raise
 
 
-def remove_dataset(storage_key):
-    if storage_key and len(storage_key) == 32 and storage_key.isalnum():
-        shutil.rmtree(DATASET_ROOT / storage_key, ignore_errors=True)
-
-
-def clear_dataset_storage():
-    if not DATASET_ROOT.is_dir():
-        return
-    for path in DATASET_ROOT.iterdir():
-        if path.is_dir() and len(path.name) == 32 and path.name.isalnum():
-            shutil.rmtree(path, ignore_errors=True)
-
-
 def add_dataset_to_warp(archive, storage_key):
     source = (DATASET_ROOT / storage_key).resolve()
     if not source.is_dir() or source.parent != DATASET_ROOT.resolve():

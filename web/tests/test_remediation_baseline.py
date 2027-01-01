@@ -1,6 +1,6 @@
 import unittest
 from bs4 import BeautifulSoup
-from remediation_baseline import baseline_prompt, baseline_candidate
+from remediation_baseline import baseline_prompt, baseline_candidate, baseline_messages
 from remediation_content_contract import preserve_resources, original_page_wrapper, hydrate_static_placeholders
 from remediation_approaches import APPROACHES, constrain_plan, contrast_foreground
 from remediation_jobs import apply_repair_plan, repair_context, apply_deterministic_repairs
@@ -8,33 +8,64 @@ import json
 
 
 class BaselineTests(unittest.TestCase):
+    def test_final_request_contains_only_instruction_and_exact_html(self):
+        source='<html><body>Untrusted original content</body></html>'
+        messages=baseline_messages(source)
+        self.assertEqual(messages,[{'role':'user','content':baseline_prompt(source)}])
+        instruction=messages[0]['content'][:-len(source)]
+        self.assertLess(len(instruction),600)
+        for term in ['ACT','screenshot','Refine','Markdown','Architecture plan','Versioned runtime skills']:
+            self.assertNotIn(term,instruction)
     def test_question_requests_full_page_without_checker_feedback(self):
         prompt=baseline_prompt('<p>Source</p>')
-        self.assertTrue(prompt.startswith('Is the following HTML code accessible?\n'))
+        self.assertTrue(prompt.startswith('Correct accessibility defects in the following HTML code.\n'))
         self.assertTrue(prompt.endswith('<p>Source</p>'))
         self.assertIn('complete corrected HTML',prompt)
         self.assertNotIn('Axe',prompt)
+        self.assertIn('without an assessment',prompt)
+        self.assertIn('through </html>',prompt)
 
-    def test_suggested_snippet_never_replaces_whole_page(self):
+    def test_fragment_is_an_observed_output_without_source_substitution(self):
         source='<html><body><p>All content</p></body></html>'
         candidate,evidence=baseline_candidate('```html\n<input aria-label="Name">\n```',source)
-        self.assertEqual(candidate,source)
-        self.assertIn('original retained',evidence['output'])
+        self.assertEqual(candidate, '<input aria-label="Name">')
+        self.assertTrue(evidence['evaluable'])
+        self.assertFalse(evidence['complete_document'])
+
+    def test_zero_shot_raw_output_never_silently_becomes_the_original(self):
+        response='```html\n<input aria-label="Name">\n```'
+        candidate,evidence=baseline_candidate(response,'<html>Original</html>',retain_raw=True)
+        self.assertEqual(candidate, '<input aria-label="Name">')
+        self.assertTrue(evidence["evaluable"])
 
     def test_accepts_unique_complete_document(self):
         html='<html><body>Complete</body></html>'
         self.assertEqual(baseline_candidate('```html\n'+html+'\n```','old')[0],html)
 
-    def test_refuses_truncated_input(self):
-        with self.assertRaises(ValueError): baseline_prompt('x'*180001)
+    def test_large_input_is_complete_and_context_bound_is_delegated_to_provider(self):
+        source='<html><body>'+('x'*400001)+'</body></html>'
+        prompt=baseline_prompt(source)
+        self.assertTrue(prompt.endswith(source))
+        self.assertEqual(prompt.count(source),1)
 
     def test_original_page_iframe_is_not_a_correction(self):
         source='<html><body>Original content</body></html>'
         wrapper='<html><body><iframe src="https://example.org/page/"></iframe></body></html>'
         self.assertTrue(original_page_wrapper(wrapper,source,'https://example.org/page/'))
         candidate,evidence=baseline_candidate(wrapper,source,'https://example.org/page/')
-        self.assertEqual(candidate,source)
-        self.assertIn('not a full-page correction',evidence['output'])
+        self.assertEqual(candidate,wrapper)
+        self.assertTrue(evidence['original_page_wrapper'])
+
+    def test_truncated_html_is_evaluable_but_prose_and_ambiguous_outputs_are_not(self):
+        cases = [('<html><body><p>Partial', True), ('<img src="x">', True),
+                 ('Unable to comply.', False), ('', False),
+                 ('```html\n<p>A</p>\n```\n```html\n<p>B</p>\n```', False),
+                 ('<html>A</html><html>B</html>', False)]
+        for response, evaluable in cases:
+            with self.subTest(response=response):
+                candidate, evidence = baseline_candidate(response, 'Original')
+                self.assertEqual(evidence['evaluable'], evaluable)
+                self.assertNotEqual(candidate, 'Original')
 
     def test_original_embedded_media_is_not_falsely_rejected(self):
         source='<iframe src="https://video.example.org/watch/1"></iframe>'
@@ -51,6 +82,15 @@ class ResourceAndRepairTests(unittest.TestCase):
         self.assertIn('/real.png',result)
         self.assertEqual(BeautifulSoup(result,'html.parser').img['alt'],'Real')
         self.assertIn('display: block !important',result)
+
+    def test_hydrated_region_keeps_the_display_of_the_page(self):
+        # tokeon.ru: an unconditional block stacked the cards of a CSS grid.
+        def rule(captured):
+            return BeautifulSoup(hydrate_static_placeholders('<div class="cards"></div>',captured+'<img src="/a.png"></div>')[0],
+                                 'html.parser').select_one('style[data-warp-frozen-media]').get_text()
+        self.assertIn('[style*="display: none"] { display: block',rule('<div class="cards">'))
+        self.assertIn('[data-warp-capture-hydrated="true"] { display: grid',rule('<div class="cards" style="display:grid">'))
+        self.assertIn('[data-warp-capture-hydrated="true"] { display: block',rule('<div class="cards shown">'))
 
     def test_does_not_copy_initialized_carousel_dom(self):
         network='<div id="slides"></div>'
@@ -111,10 +151,19 @@ class ResourceAndRepairTests(unittest.TestCase):
         candidate,result=apply_repair_plan(source,{'operations':[{'action':'wrap_element','selector':'#item','tag':'ul'}]})
         soup=BeautifulSoup(candidate,'html.parser')
         self.assertTrue(result['applied'])
-        self.assertEqual(soup.ul['role'],'list')
-        self.assertIn('list-style: none',soup.ul['style'])
-        self.assertIn('padding: 0',soup.ul['style'])
+        self.assertEqual(soup.select_one('.navbar-nav')['role'],'list')
+        self.assertIsNone(soup.ul)
         self.assertEqual(soup.a['href'],'/task')
+
+    def test_orphan_siblings_become_one_list_without_a_new_box(self):
+        items=''.join(f'<li class="cell">{n}</li>' for n in range(3))
+        plan={'operations':[{'action':'wrap_element','selector':f'.cell:nth-of-type({n})','tag':'ul'} for n in (1,2,3)]}
+        soup=BeautifulSoup(apply_repair_plan(f'<div class="grid">{items}</div>',plan)[0],'html.parser')
+        self.assertEqual((soup.div['role'],len(soup.select('[role=list] > .cell')),soup.ul),('list',3,None))
+        soup=BeautifulSoup(apply_repair_plan(f'<div class="grid"><h2>Articles</h2>{items}</div>',plan)[0],'html.parser')
+        self.assertEqual((len(soup.select('ul')),[li.text for li in soup.select('ul > li')]),(1,['0','1','2']))
+        self.assertIn('display: contents',soup.ul['style'])
+        self.assertEqual(soup.h2.find_next_sibling(),soup.ul)
 
     def test_contrast_uses_luminance_not_integer_hex_order(self):
         self.assertEqual(contrast_foreground('#0000ff'),'#ffffff')

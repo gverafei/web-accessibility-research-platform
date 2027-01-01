@@ -19,8 +19,15 @@ READONLY_MODEL_DEFAULTS = {
 }
 
 SETTING_DEFAULTS = {
-    "remediation_min_lighthouse": "94",
-    "remediation_max_axe": "3",
+    "parallel_remediations": "2",
+    "parallel_acquisitions": "1",
+    "decision_model_catalog_json": "",
+    "generative_model_metadata_json": "",
+    "decisions_model_metadata_json": "",
+    "remediation_min_lighthouse": "90",
+    "remediation_max_axe": "5",
+    "remediation_max_ibm": "10",
+    "remediation_min_ibm_score": "85",
     "remediation_max_iterations": "3",
     "remediation_max_cost_usd": "0.25",
     "remediation_max_execution_seconds": "360",
@@ -37,22 +44,17 @@ SETTING_DEFAULTS = {
     "app_timezone": os.getenv("APP_TIMEZONE", "America/Mexico_City").strip(),
     "openrouter_api_key": os.getenv("OPENROUTER_API_KEY", "").strip(),
     "openrouter_base_url": os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").strip(),
-    "wave_api_key": os.getenv("WAVE_API_KEY", "").strip(),
-    "wave_report_type": "2",
-    "wave_eval_delay_ms": os.getenv("WAVE_EVAL_DELAY_MS", "2000").strip(),
-    "wave_cost_per_credit_usd": os.getenv("WAVE_COST_PER_CREDIT_USD", "0.04").strip(),
     "page_load_timeout_ms": os.getenv("PAGE_LOAD_TIMEOUT_MS", "60000").strip(),
     "network_idle_timeout_ms": os.getenv("NETWORK_IDLE_TIMEOUT_MS", "15000").strip(),
     "page_settle_delay_ms": os.getenv("PAGE_SETTLE_DELAY_MS", "2000").strip(),
     "dom_stability_window_ms": os.getenv("DOM_STABILITY_WINDOW_MS", "1500").strip(),
     "dom_stability_timeout_ms": os.getenv("DOM_STABILITY_TIMEOUT_MS", "10000").strip(),
-    "enable_lazy_load_scroll": os.getenv("ENABLE_LAZY_LOAD_SCROLL", "true").strip(),
     "scroll_step_px": os.getenv("SCROLL_STEP_PX", "700").strip(),
     "scroll_delay_ms": os.getenv("SCROLL_DELAY_MS", "400").strip(),
     "max_scroll_steps": os.getenv("MAX_SCROLL_STEPS", "30").strip(),
 }
 
-SECRET_SETTINGS = {"openrouter_api_key", "wave_api_key"}
+SECRET_SETTINGS = {"openrouter_api_key"}
 DERIVED_SETTINGS = {'ollama_capabilities_json'}
 
 
@@ -65,7 +67,6 @@ def get_settings():
             values.update({
                 "openrouter_api_key": "configured" if current_app.config.get("OPENROUTER_API_KEY_CONFIGURED") else "",
                 "openrouter_base_url": "https://openrouter.ai/api/v1" if current_app.config.get("OPENROUTER_BASE_URL_CONFIGURED") else "",
-                "wave_api_key": "configured" if current_app.config.get("WAVE_API_KEY_CONFIGURED") else "",
                 "openai_model": current_app.config.get("OPENAI_MODEL", values["openai_model"]),
                 "gemini_model": current_app.config.get("GEMINI_MODEL", values["gemini_model"]),
                 "llama_model": current_app.config.get("LLAMA_MODEL", values["llama_model"]),
@@ -88,24 +89,36 @@ def get_settings():
 
 
 def save_settings(values):
+    values = dict(values)
+    if 'parallel_remediations' in values:
+        from remediation_concurrency import validate_concurrency
+        values['parallel_remediations'] = validate_concurrency(values['parallel_remediations'])
+    if 'parallel_acquisitions' in values:
+        from remediation_concurrency import validate_acquisition_concurrency
+        values['parallel_acquisitions'] = validate_acquisition_concurrency(values['parallel_acquisitions'])
     conn = get_connection()
     cursor = conn.cursor()
-    for key, value in values.items():
-        if key not in SETTING_DEFAULTS:
-            continue
-        if key == 'internal_dataset_urls':
-            value = str(value or '').strip() or _default_internal_dataset()
-        cursor.execute(
-            """
-            INSERT INTO app_settings (setting_key, setting_value)
-            VALUES (%s, %s)
-            ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
-            """,
-            (key, str(value)),
-        )
-    conn.commit()
-    cursor.close()
-    conn.close()
+    try:
+        for key, value in values.items():
+            if key not in SETTING_DEFAULTS:
+                continue
+            if key == 'internal_dataset_urls':
+                value = str(value or '').strip() or _default_internal_dataset()
+            cursor.execute(
+                """
+                INSERT INTO app_settings (setting_key, setting_value)
+                VALUES (%s, %s)
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+                """,
+                (key, str(value)),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+        conn.close()
 
 
 def as_bool(value):
@@ -123,16 +136,11 @@ def evaluator_runtime_config(settings):
         "kimi_model": settings["kimi_model"],
         "qwen_model": settings["qwen_model"],
         "mistral_model": settings["mistral_model"],
-        "wave_api_key": settings["wave_api_key"],
-        "wave_report_type": settings["wave_report_type"],
-        "wave_eval_delay_ms": settings["wave_eval_delay_ms"],
-        "wave_cost_per_credit_usd": settings["wave_cost_per_credit_usd"],
         "page_load_timeout_ms": settings["page_load_timeout_ms"],
         "network_idle_timeout_ms": settings["network_idle_timeout_ms"],
         "page_settle_delay_ms": settings["page_settle_delay_ms"],
         "dom_stability_window_ms": settings["dom_stability_window_ms"],
         "dom_stability_timeout_ms": settings["dom_stability_timeout_ms"],
-        "enable_lazy_load_scroll": settings["enable_lazy_load_scroll"],
         "scroll_step_px": settings["scroll_step_px"],
         "scroll_delay_ms": settings["scroll_delay_ms"],
         "max_scroll_steps": settings["max_scroll_steps"],

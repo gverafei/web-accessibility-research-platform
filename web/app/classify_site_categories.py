@@ -85,11 +85,13 @@ def classify(experiment_id, batch_size=40):
     return updated
 
 
-def classify_managed_urls(batch_size=10, one_batch=False, model=None, experiment_id=None, model_config=None):
+def classify_managed_urls(batch_size=10, one_batch=False, model=None, experiment_id=None, model_config=None,
+                          project_id=None):
     """Classify latest uncategorized completed observations shown in Manage URLs."""
     settings = get_settings()
     snapshot = load_category_snapshot(model_config, model)
-    cloud = snapshot['provider'] == 'cloud' if snapshot else bool(model and not model.startswith('ollama/'))
+    decisions = bool(snapshot and snapshot['provider'] == 'decisions')
+    cloud = snapshot['provider'] in {'cloud','decisions'} if snapshot else bool(model and not model.startswith('ollama/'))
     config = snapshot['config'] if snapshot else (None if cloud else local_configuration(settings))
     if not config and not cloud:
         raise RuntimeError("A configured local Ollama model is required for categorization.")
@@ -106,9 +108,10 @@ def classify_managed_urls(batch_size=10, one_batch=False, model=None, experiment
     conn = get_connection()
     cursor = conn.cursor(dictionary=True)
     try:
-        scope = ' AND r.experiment_id=%s' if experiment_id else ''
+        scope = (' AND r.experiment_id=%s' if experiment_id else
+                 ' AND r.experiment_id IN (SELECT id FROM experiments WHERE project_id=%s)' if project_id else '')
         limit = ' LIMIT %s' if one_batch else ''
-        parameters = ([experiment_id] if experiment_id else []) + ([batch_size] if one_batch else [])
+        parameters = ([experiment_id or project_id] if experiment_id or project_id else []) + ([batch_size] if one_batch else [])
         cursor.execute(
             """SELECT ranked.id,ranked.url,ranked.normalized_url,ranked.captured_url,ranked.page_title
                FROM (
@@ -139,7 +142,10 @@ def classify_managed_urls(batch_size=10, one_batch=False, model=None, experiment
                 "and values are exact vocabulary strings. Do not omit ids and do not add commentary.\n"
                 + json.dumps(observations, ensure_ascii=False)
             )
-            if cloud:
+            if decisions:
+                from managed_category_decisions import classify_batch
+                content = classify_batch(settings, config, observations)
+            elif cloud:
                 request_payload = {'model': source_model, 'messages': [{'role': 'user', 'content': prompt}],
                                    'max_tokens': 4000}
                 if 'response_format' in config['supported_parameters']:
@@ -190,7 +196,7 @@ def classify_managed_urls(batch_size=10, one_batch=False, model=None, experiment
                     + (json.dumps(payload, ensure_ascii=False)[:1000] if isinstance(payload, dict) else 'Non-object response')
                 )
             effort = config.get('reasoning_effort')
-            sampling = ('light reasoning' if effort == 'low' else 'reasoning ' + (effort or 'provider default')) if cloud else 'temperature 0'
+            sampling = 'Decisions API · typed choices' if decisions else (('light reasoning' if effort == 'low' else 'reasoning ' + (effort or 'provider default')) if cloud else 'temperature 0')
             source = f"{source_model} · closed WebAIM 2026 vocabulary · {sampling}"
             rows_by_id = {str(row["id"]): row for row in batch}
             for result_id, category in payload.items():
@@ -199,8 +205,9 @@ def classify_managed_urls(batch_size=10, one_batch=False, model=None, experiment
                     cursor.execute(
                         """UPDATE experiment_results SET site_category=%s,site_category_source=%s
                            WHERE normalized_url=%s AND site_category IS NULL"""
-                        + (' AND experiment_id=%s' if experiment_id else ''),
-                        (category, source, normalized_url, experiment_id) if experiment_id else (category, source, normalized_url),
+                        + (' AND experiment_id=%s' if experiment_id else
+                           ' AND experiment_id IN (SELECT id FROM experiments WHERE project_id=%s)' if project_id else ''),
+                        (category, source, normalized_url, *([experiment_id or project_id] if experiment_id or project_id else [])),
                     )
                 else:
                     cursor.execute(
@@ -255,6 +262,7 @@ def process_managed_url_categorization(batch_size=10):
                         one_batch=True, model=job.get("model"),
                         experiment_id=job.get('experiment_id'),
                         model_config=job.get('model_config_json'),
+                        project_id=job.get('project_id'),
                     )
                     break
                 except (CategoryResponseError, json.JSONDecodeError):

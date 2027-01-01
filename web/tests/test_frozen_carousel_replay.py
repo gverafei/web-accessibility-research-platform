@@ -66,13 +66,3 @@ class FrozenCarouselReplayTests(unittest.TestCase):
         runtime = RUNTIME.read_text()
         for text in ('uv.mx', 'noticias-slider', 'FeedNoticias', 'Universidad Veracruzana'):
             self.assertNotIn(text, runtime)
-
-    def test_runtime_tool_is_typed_and_records_version_without_changing_source(self):
-        from remediation_jobs import build_agent_runtime
-        source = captured_widget()
-        runtime = build_agent_runtime(None, {}, {}, 42, 1)
-        html, _ = runtime.tools.invoke('prepare_frozen_widgets', html=source)
-        self.assertIn('slick-track', source)
-        self.assertNotEqual(html, source)
-        record = runtime.snapshot()['tool_invocations'][-1]
-        self.assertEqual((record['tool'],record['version'],record['status']), ('prepare_frozen_widgets','2.0','completed'))

@@ -6,33 +6,31 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, Response, flash, redirect, render_template, request, send_file, url_for
-from flask_babel import gettext as _
+from flask import current_app, Blueprint, Response, flash, redirect, render_template, request, send_file, url_for, stream_with_context, jsonify, abort
+from ibm_metrics import reduction as ibm_reduction
+from flask_babel import gettext as _, get_locale
 
 from database import get_connection
 from axe_metrics import project_wcag
 from remediation_taxonomy import axe_taxonomy
-from remediation_rag import status as rag_status
 from settings import get_settings
 from remediation_recipes import automatic_recipe, common_conditions
 from remediation_model_choices import model_choices, model_choice, frozen_model_configuration, run_model_presentation
-from remediation_approaches import presentation_priority, presentation_name
-from remediation_control_copy import control_copy
-from remediation_report_presentation import iteration_presentation, event_presentation
+from remediation_approaches import presentation_priority, presentation_name, dynamic_presentation
+from remediation_report_presentation import (iteration_presentation, event_presentation, decision_activity_events, best_measured, target_presentation, retained_summary, failure_category, progress_presentation, retained_progress, live_loop_participants, live_provider_activity)
 from remediation_portability import export_manifest
 from remediation_csv import remediation_csv
+from remediation_report_presentation import iteration_ordinals, execution_counts
 from warp_export import file_archive_chunks
 
 
 remediation_bp = Blueprint("remediation", __name__, url_prefix="/remediation")
+from accessibility_taxonomy.presentation import counts as taxonomy_counts
+remediation_bp.add_app_template_filter(taxonomy_counts,'taxonomy_counts')
+from accessibility_taxonomy.presentation import details as taxonomy_detail_rows
+remediation_bp.add_app_template_filter(taxonomy_detail_rows,'taxonomy_details')
 DATASET_ROOT = Path(os.getenv("DATASET_ROOT", "/datasets"))
 PAGE_TYPES = ("homepage", "form", "search", "article", "product", "authentication", "listing", "media")
-def available_llm_options(settings=None):
-    settings = settings or get_settings()
-    return model_choices(settings) if settings.get("openrouter_api_key") and settings.get("openrouter_base_url") else []
-
-
-
 def now_local():
     return datetime.now(ZoneInfo(get_settings()["app_timezone"])).replace(tzinfo=None)
 
@@ -60,6 +58,53 @@ def export_run(run_id):
     return remediation_download([run_id])
 
 
+@remediation_bp.get('/<int:run_id>/trace.json')
+def download_run_trace(run_id):
+    """Full recorded technical trace; display summaries never replace evidence."""
+    from harness.store import Store
+    conn=get_connection(); cursor=conn.cursor(dictionary=True)
+    try:
+        cursor.execute('SELECT * FROM remediation_runs WHERE id=%s',(run_id,)); run=cursor.fetchone()
+        if not run:return Response(status=404)
+        cursor.execute('SELECT * FROM remediation_iterations WHERE run_id=%s ORDER BY iteration_number',(run_id,)); iterations=cursor.fetchall()
+        cursor.execute('SELECT * FROM remediation_events WHERE run_id=%s ORDER BY id',(run_id,)); events=cursor.fetchall()
+    finally:
+        cursor.close(); conn.close()
+    store=Store(current_app.config.get('HARNESS_ROOT')); calls=[]
+    revisions=[];correction_archives=[]
+    try:
+        config=json.loads(run.get('harness_config_json')or'{}')
+        revisions=[record for kind in ('taxonomy_measurement_revision','retention_revision','source_fidelity_revision','selection_review_revision','iteration_accounting_revision')for record in store.list(kind,config.get('campaign_id'))if (record['data'].get('outcome',{}).get('run_id')or record['data'].get('run_id'))=='sql-run-'+str(run_id)]if config.get('campaign_id')else[]
+        archive_ids={r['data']['sql_archive_id']for r in revisions if r['data'].get('sql_archive_id')}
+        correction_archives=[store.get(ident)for ident in archive_ids]
+        iteration_ids={item['id']for item in iterations}
+        if config.get('campaign_id'):
+            correction_archives += [r for r in store.list('presentation_revision',config['campaign_id'])if r['data'].get('iteration_id')in iteration_ids]
+    except (ValueError,TypeError):pass
+    with store.connect() as db:
+        if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='calls'").fetchone():
+            calls=[dict(row) for row in db.execute('SELECT * FROM calls WHERE run=? ORDER BY created,id',('sql-run-'+str(run_id),))]
+            seen={call['id']for call in calls}
+            for revision in revisions:
+                data=revision['data']
+                if not data.get('measurement_campaign_id'):continue
+                for row in db.execute('SELECT * FROM calls WHERE campaign=? AND run=? ORDER BY created,id',(data['measurement_campaign_id'],data.get('measurement_run_id')or data.get('outcome',{}).get('run_id'))):
+                    if row['id']not in seen:calls.append(dict(row));seen.add(row['id'])
+    for call in calls:
+        for key in ('request_id','response_id'):
+            if call.get(key):
+                try:
+                    record=store.get(call[key]);call[key.removesuffix('_id')]=json.loads(store.read_blob(call[key])) if key=='response_id' else record['data']
+                except (KeyError,ValueError,OSError):call[key.removesuffix('_id')]={'missing':True}
+    model_calls=[]
+    from remediation_report_presentation import load_model_calls
+    for item in iterations:
+        try:strategy=json.loads(item.get('strategy_json') or '{}')
+        except (TypeError,ValueError):strategy={}
+        model_calls.append({'iteration_id':item['id'],'calls':load_model_calls(strategy,run_id,DATASET_ROOT)})
+    return Response(json.dumps({'run':run,'iterations':iterations,'events':events,'provider_calls':calls,'model_calls':model_calls,'revisions':revisions,'correction_archives':correction_archives},default=str,ensure_ascii=False),mimetype='application/json',headers={'Content-Disposition':f'attachment; filename="remediation-{run_id}-trace.json"'})
+
+
 @remediation_bp.get('/<int:run_id>/csv')
 def download_run_csv(run_id):
     conn = get_connection()
@@ -78,6 +123,8 @@ def download_run_csv(run_id):
     finally:
         cursor.close()
         conn.close()
+    from harness.store import Store
+    run['dynamic_level'] = dynamic_presentation(run, Store(current_app.config.get('HARNESS_ROOT')))
     return Response(remediation_csv(run, source, iterations), mimetype='text/csv',
                     headers={'Content-Disposition': f'attachment; filename="remediation-{run_id}.csv"',
                              'Cache-Control': 'no-store'})
@@ -163,37 +210,6 @@ def classified_page_type(snapshot_path):
     return page_type_signals(snapshot_path)[0]
 
 
-@remediation_bp.get("/templates")
-def templates():
-    conn = get_connection(); cursor = conn.cursor(dictionary=True)
-    cursor.execute("SELECT * FROM remediation_templates ORDER BY is_builtin DESC,page_type,name")
-    rows = cursor.fetchall(); cursor.close(); conn.close()
-    return render_template("remediation_templates.html", templates=rows, page_types=PAGE_TYPES)
-
-
-@remediation_bp.post("/templates")
-def upload_template():
-    upload = request.files.get("html_file")
-    if not upload or not upload.filename.lower().endswith((".html", ".htm")):
-        flash(_("Choose an HTML template file."), "danger"); return redirect(url_for("remediation.templates"))
-    content = upload.read().decode("utf-8", errors="strict")
-    if "<html" not in content.lower() or len(content) > 2_000_000:
-        flash(_("The template must be a complete HTML document under 2 MB."), "danger"); return redirect(url_for("remediation.templates"))
-    conn = get_connection(); cursor = conn.cursor()
-    page_type=request.form.get("page_type", "homepage")
-    if page_type not in PAGE_TYPES: page_type="homepage"
-    cursor.execute("INSERT INTO remediation_templates (name,page_type,description,html_template,is_builtin,created_at,updated_at) VALUES (%s,%s,%s,%s,FALSE,%s,%s)",
-                   ((request.form.get("name") or upload.filename)[:160], page_type, request.form.get("description", "")[:2000], content, now_local(), now_local()))
-    conn.commit(); cursor.close(); conn.close(); flash(_("Template added to the catalog."), "success")
-    return redirect(url_for("remediation.templates"))
-
-
-@remediation_bp.post("/templates/<int:template_id>/delete")
-def delete_template(template_id):
-    conn=get_connection(); cursor=conn.cursor(); cursor.execute("DELETE FROM remediation_templates WHERE id=%s AND is_builtin=FALSE", (template_id,)); conn.commit(); cursor.close(); conn.close()
-    return redirect(url_for("remediation.templates"))
-
-
 @remediation_bp.get("/")
 def runs():
     live_ids = None
@@ -202,126 +218,372 @@ def runs():
         if not 1 <= len(values) <= 50 or any(not value.isdecimal() or len(value) > 10 for value in values):
             return Response('Invalid run identifiers', status=400)
         live_ids = tuple(dict.fromkeys(int(value) for value in values))
-    where = 'WHERE rr.id IN (' + ','.join(['%s'] * len(live_ids)) + ')' if live_ids else ''
-    conn=get_connection(); cursor=conn.cursor(dictionary=True)
-    cursor.execute("""SELECT rr.*,
-        CASE WHEN e.source_type='local_html' THEN COALESCE(r.display_name,o.display_name,o.observation_key)
-             ELSE COALESCE(r.display_name,r.captured_url,r.url) END source_name,
-        r.axe_wcag_violations original_axe,r.lighthouse_score original_lighthouse,r.wave_aim_score original_aim,
-        accepted.axe_wcag_violations remediated_axe,
-        accepted.lighthouse_score remediated_lighthouse,
-        accepted.wave_aim_score remediated_aim,
-        accepted.dom_distance remediated_dom_distance,
-        accepted.strategy_json accepted_strategy_json,
-        latest.axe_wcag_violations latest_axe,
-        latest.lighthouse_score latest_lighthouse,
-        latest.wave_aim_score latest_aim,
-        latest.dom_distance latest_dom_distance,
-        latest.generator_model actual_generator_model,
-        latest.strategy_json latest_strategy_json,
-        r.evaluated_at source_evaluated_at,e.title source_experiment,e.source_type,
-        EXISTS(SELECT 1 FROM remediation_iterations rag_iteration WHERE rag_iteration.run_id=rr.id
-            AND JSON_LENGTH(JSON_EXTRACT(rag_iteration.strategy_json,'$.rag.retrieved')) > 0) rag_used,
-        (SELECT re.actor FROM remediation_events re WHERE re.run_id=rr.id ORDER BY re.id DESC LIMIT 1) latest_actor
-        FROM remediation_runs rr JOIN experiment_results r ON r.id=rr.source_result_id
-        JOIN experiments e ON e.id=r.experiment_id
-        LEFT JOIN dataset_observations o ON o.id=r.dataset_observation_id
-        LEFT JOIN remediation_iterations accepted ON accepted.id=rr.accepted_iteration_id
-        LEFT JOIN remediation_iterations latest ON latest.id=(SELECT ri.id FROM remediation_iterations ri WHERE ri.run_id=rr.id ORDER BY (GREATEST(COALESCE(ri.axe_wcag_violations,999999)-rr.max_axe,0)+GREATEST(rr.min_lighthouse-COALESCE(ri.lighthouse_score,0),0)) ASC,ri.iteration_number ASC LIMIT 1)
-        """ + where + " ORDER BY rr.id DESC", live_ids or ())
-    histories=cursor.fetchall()
-    participation_where = 'WHERE run_id IN (' + ','.join(['%s'] * len(live_ids)) + ')' if live_ids else ''
-    cursor.execute("SELECT run_id,generator_model,reviewer_model,agent_usage_json FROM remediation_iterations " + participation_where + " ORDER BY run_id,iteration_number", live_ids or ())
-    participation={}
-    policies={row['id']:row.get('review_policy') for row in histories}
-    for iteration in cursor.fetchall():
-        roles=participation.setdefault(iteration['run_id'],{})
-        try: usage=json.loads(iteration.get('agent_usage_json') or '[]')
-        except (ValueError,TypeError): usage=[]
-        if not isinstance(usage,list): usage=[]
-        if not usage:
-            usage=[{'model':iteration.get('generator_model'),'role':'Generator'}]
-            if policies.get(iteration['run_id']) != 'automated':
-                usage.append({'model':iteration.get('reviewer_model'),'role':'Coordinator'})
-        for entry in usage:
-            if not isinstance(entry,dict): continue
-            model=entry.get('model')
-            if model and not model.startswith('system/'):
-                roles.setdefault(model,set()).add(entry.get('role') or 'Agent')
-    for row in histories:
-        row['participants']=[]
-        row['model_presentation']=run_model_presentation(row)
-        try:
-            recorded=json.loads(row.get('accepted_strategy_json') or row.get('latest_strategy_json') or '{}')
-            row['presentation_priority']=presentation_priority(row.get('accessibility_priority'),recorded)
-            row['presentation_name']=presentation_name(row.get('accessibility_priority'),recorded)
-        except (ValueError,TypeError):
-            row['presentation_priority']=row.get('accessibility_priority')
-        for model,roles in participation.get(row['id'],{}).items():
-            concise_roles=set()
-            for role in roles:
-                if 'reconstruction' in role.lower():
-                    concise_roles.add(_('Reconstruction agent'))
-                elif 'architecture' in role.lower() or 'planning' in role.lower():
-                    concise_roles.add(_('Architecture planning specialist'))
-                else:
-                    concise_roles.add(_(role.split(' · ',1)[0]))
-            row['participants'].append({'model':model,'roles':', '.join(sorted(concise_roles))})
-    cursor.close(); conn.close()
-    completed=[row for row in histories if row["status"] not in {"queued","running"}]
-    accepted=[row for row in histories if row["status"] in {"accepted","completed_with_warnings"}]
-    for row in histories:
-        row["result_axe"]=row.get("remediated_axe") if row["status"] in {"accepted","completed_with_warnings"} else row.get("latest_axe")
-        row["result_lighthouse"]=row.get("remediated_lighthouse") if row["status"] in {"accepted","completed_with_warnings"} else row.get("latest_lighthouse")
-        row["result_aim"]=row.get("remediated_aim") if row["status"] in {"accepted","completed_with_warnings"} else row.get("latest_aim")
-        row["improvement"]=improvement_metrics(row.get("original_axe"),row.get("result_axe"),row.get("original_lighthouse"),row.get("result_lighthouse"))
+    histories, summary = remediation_overview(live_ids)
     if live_ids is not None:
         response = Response(render_template('_remediation_history_rows.html', runs=histories), mimetype='text/html')
         response.headers['Cache-Control'] = 'no-store'
         return response
+    return render_template("remediation_history.html", runs=histories, summary=summary,
+                           total_seconds=summary['total_seconds'],
+                           has_active=bool(summary["active"]))
+
+
+def remediation_overview(live_ids=None):
+    """Run rows and their summary, shared by the run list and the
+    dashboard (which shows the outcome indicators the list no longer repeats)."""
+    import projects
+    scope = (projects.current(), *(live_ids or ()))
+    where = 'WHERE e.project_id=%s' + (' AND rr.id IN (' + ','.join(['%s'] * len(live_ids)) + ')' if live_ids else '')
+    conn=get_connection(); cursor=conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""SELECT rr.id,rr.source_result_id,rr.title,rr.status,rr.created_at,rr.generator_model,rr.model_cost_tier,
+            rr.model_config_json,rr.harness_config_json,rr.intervention_version,
+            rr.execution_mode,rr.accessibility_priority,rr.template_selection,
+            rr.transformation_format,rr.progress_message,rr.progress_percent,
+            rr.review_policy,rr.max_axe,rr.min_lighthouse,
+            rr.accepted_iteration_id,rr.total_cost_usd,rr.execution_seconds,
+            rr.import_provenance_json,rr.error_message,
+            CASE WHEN JSON_VALID(rr.harness_outcome_json) THEN JSON_OBJECT(
+                'selected',JSON_EXTRACT(rr.harness_outcome_json,'$.selected'),
+                'axe',JSON_EXTRACT(rr.harness_outcome_json,'$.axe'),
+                'lighthouse',JSON_EXTRACT(rr.harness_outcome_json,'$.lighthouse'))
+                ELSE NULL END harness_outcome_json, r.url source_url,
+            CASE WHEN e.source_type='local_html' THEN COALESCE(r.display_name,o.display_name,o.observation_key)
+                 ELSE COALESCE(r.display_name,r.captured_url,r.url) END source_name,
+            COALESCE(rr.baseline_axe,r.axe_wcag_violations) original_axe,COALESCE(rr.baseline_lighthouse,r.lighthouse_score) original_lighthouse,
+            COALESCE(rr.baseline_ibm,r.ibm_violations) original_ibm,accepted.ibm_violations remediated_ibm,COALESCE(rr.baseline_ibm_score,r.ibm_score) original_ibm_score,accepted.ibm_score remediated_ibm_score,rr.max_ibm,rr.min_ibm_score,rr.targets_enabled,
+            (SELECT COUNT(*) FROM remediation_iterations measured
+             WHERE measured.run_id=rr.id
+             AND measured.iteration_number<=accepted.iteration_number) retained_iteration_number,
+            accepted.output_path retained_output_path,
+            accepted.axe_wcag_violations remediated_axe,
+            accepted.lighthouse_score remediated_lighthouse,
+            accepted.dom_distance remediated_dom_distance,
+            CASE WHEN JSON_VALID(accepted.strategy_json) THEN JSON_OBJECT(
+                'intervention_version',JSON_EXTRACT(accepted.strategy_json,'$.intervention_version'),
+                'born_content_contract',JSON_EXTRACT(accepted.strategy_json,'$.born_content_contract'),
+                'regeneration',JSON_OBJECT('representation',JSON_EXTRACT(accepted.strategy_json,'$.regeneration.representation')),
+                'content_retention',JSON_EXTRACT(accepted.strategy_json,'$.content_retention'))
+                ELSE NULL END accepted_strategy_json,
+            latest.axe_wcag_violations latest_axe,
+            latest.lighthouse_score latest_lighthouse,
+            latest.dom_distance latest_dom_distance,
+            latest.generator_model actual_generator_model,
+            CASE WHEN JSON_VALID(latest.strategy_json) THEN JSON_OBJECT(
+                'intervention_version',JSON_EXTRACT(latest.strategy_json,'$.intervention_version'),
+                'born_content_contract',JSON_EXTRACT(latest.strategy_json,'$.born_content_contract'),
+                'regeneration',JSON_OBJECT('representation',JSON_EXTRACT(latest.strategy_json,'$.regeneration.representation')),
+                'content_retention',JSON_EXTRACT(latest.strategy_json,'$.content_retention'))
+                ELSE NULL END latest_strategy_json,
+            r.evaluated_at source_evaluated_at,e.title source_experiment,e.source_type,
+            EXISTS(SELECT 1 FROM remediation_iterations rag_iteration WHERE rag_iteration.run_id=rr.id
+                AND JSON_LENGTH(JSON_EXTRACT(rag_iteration.strategy_json,'$.rag.retrieved')) > 0) rag_used,
+            (SELECT re.actor FROM remediation_events re WHERE re.run_id=rr.id ORDER BY re.id DESC LIMIT 1) latest_actor
+            FROM remediation_runs rr JOIN experiment_results r ON r.id=rr.source_result_id
+            JOIN experiments e ON e.id=r.experiment_id
+            LEFT JOIN dataset_observations o ON o.id=r.dataset_observation_id
+            LEFT JOIN remediation_iterations accepted ON accepted.id=rr.accepted_iteration_id
+            LEFT JOIN remediation_iterations latest ON latest.id=(SELECT ri.id FROM remediation_iterations ri WHERE ri.run_id=rr.id AND ri.axe_wcag_violations IS NOT NULL AND ri.lighthouse_score IS NOT NULL ORDER BY (GREATEST(COALESCE(ri.axe_wcag_violations,999999)-rr.max_axe,0)+GREATEST(rr.min_lighthouse-COALESCE(ri.lighthouse_score,0),0)) ASC,ri.axe_wcag_violations ASC,ri.lighthouse_score DESC,ri.iteration_number ASC LIMIT 1)
+            """ + where + " ORDER BY rr.id DESC", scope)
+        histories=cursor.fetchall()
+        participation_where = 'WHERE run_id IN (' + ','.join(['%s'] * len(live_ids)) + ')' if live_ids else ''
+        cursor.execute("SELECT id,run_id,iteration_number,axe_wcag_violations,lighthouse_score,generator_model,reviewer_model,agent_usage_json,JSON_UNQUOTE(JSON_EXTRACT(strategy_json,'$.assigned_level')) assigned_level,JSON_UNQUOTE(JSON_EXTRACT(strategy_json,'$.reasoning_policy.generator_requested_effort')) generator_effort FROM remediation_iterations " + participation_where, live_ids or ())
+        participation={}
+        applied_levels={}
+        # Reasoning levels each generator model actually used, in order, without repeats
+        # ({model: [low, high]}), so runs that mix models report each one separately.
+        applied_efforts={}
+        executed_iterations={}
+        policies={row['id']:row.get('review_policy') for row in histories}
+        # Keep large usage JSON out of MySQL's filesort buffer.
+        iteration_rows = cursor.fetchall()
+        for iteration in sorted(iteration_rows, key=lambda item: (item['run_id'],item['iteration_number'])):
+            if iteration.get('axe_wcag_violations') is not None and iteration.get('lighthouse_score') is not None:
+                executed_iterations[iteration['run_id']]=executed_iterations.get(iteration['run_id'],0)+1
+            try:
+                level=iteration.get('assigned_level')
+                if level not in (None,'null'):applied_levels.setdefault(iteration['run_id'],[]).append(str(level))
+            except (ValueError,TypeError):pass
+            effort=iteration.get('generator_effort')
+            if effort not in (None,'null',''):
+                efforts=applied_efforts.setdefault(iteration['run_id'],{}).setdefault(iteration.get('generator_model'),[])
+                if not efforts or efforts[-1]!=effort:efforts.append(effort)
+            roles=participation.setdefault(iteration['run_id'],{})
+            try: usage=json.loads(iteration.get('agent_usage_json') or '[]')
+            except (ValueError,TypeError): usage=[]
+            if not isinstance(usage,list): usage=[]
+            if not usage:
+                usage=[{'model':iteration.get('generator_model'),'role':'Generator'}]
+                if policies.get(iteration['run_id']) != 'automated':
+                    usage.append({'model':iteration.get('reviewer_model'),'role':'Coordinator'})
+            for entry in usage:
+                if not isinstance(entry,dict): continue
+                model=entry.get('model')
+                if model and not model.startswith('system/'):
+                    roles.setdefault(model,set()).add(entry.get('role') or 'Agent')
+        from harness.store import Store
+        from remediation_listing import CampaignReader, hydrate_search
+        listing_store = Store(current_app.config.get('HARNESS_ROOT'))
+        presentation_store = CampaignReader(listing_store, histories)
+        hydrate_search(histories, iteration_rows, listing_store)
+        from remediation_model_choices import current_colors
+        colors = current_colors()
+        for row in histories:
+            row['display_progress_message']=progress_presentation(row.get('progress_message'),_)
+            row['executed_iterations']=executed_iterations.get(row['id'],0)
+            row['participants']=[]
+            row['model_presentation']=run_model_presentation(row, colors)
+            recorded={}
+            try:
+                recorded=json.loads(row.get('accepted_strategy_json') or row.get('latest_strategy_json') or '{}')
+                row['presentation_priority']=presentation_priority(row.get('accessibility_priority'),recorded)
+                row['presentation_name']=presentation_name(row.get('accessibility_priority'),recorded)
+            except (ValueError,TypeError):
+                row['presentation_priority']=row.get('accessibility_priority')
+            row['dynamic_level']=dynamic_presentation(row,presentation_store)
+            row['applied_efforts']=applied_efforts.get(row['id'],{})
+            if row['dynamic_level']:
+                row['presentation_name']='Dynamic harness'
+                row['applied_levels']=' → '.join(applied_levels.get(row['id'],[]))
+                row['presentation_priority']=105
+            from remediation_interventions import presentation
+            row.update(presentation(row,recorded))
+            for model,roles in participation.get(row['id'],{}).items():
+                concise_roles=set()
+                for role in roles:
+                    if 'reconstruction' in role.lower():
+                        concise_roles.add(_('Reconstruction agent'))
+                    elif 'architecture' in role.lower() or 'planning' in role.lower():
+                        concise_roles.add(_('Architecture planning specialist'))
+                    else:
+                        concise_roles.add(_(role.split(' · ',1)[0]))
+                row['participants'].append({'model':model,'roles':', '.join(sorted(concise_roles))})
+    finally:
+        try: cursor.close()
+        finally: conn.close()
+    completed=[row for row in histories if row["status"] not in {"queued","running"}]
+    accepted=[row for row in histories if row["status"] in {"accepted","completed_with_warnings"}]
+    for row in histories:
+        try:outcome=json.loads(row.get('harness_outcome_json') or 'null') or {}
+        except (ValueError,TypeError):outcome={}
+        row['taxonomy_measurement']=outcome.get('taxonomy_measurement')
+        row['review_candidate_available'] = bool(row.get('retained_output_path')
+            and not outcome.get('selected', {}).get('original')
+            and row.get('status') not in ('queued', 'running'))
+        result=(outcome.get('axe'),outcome.get('lighthouse')) if outcome.get('selected') else (row.get('remediated_axe'),row.get('remediated_lighthouse'))
+        row['result_axe'],row['result_lighthouse']=result
+        if row.get('execution_mode')=='single_shot':
+            from remediation_output_format import recorded_output_format
+            row['recorded_output_format']=recorded_output_format(row.get('retained_output_path'),row['id'],DATASET_ROOT)
+        # IBM Equal Access (comparator): the retained candidate, or the original when it was kept.
+        row['result_ibm']=row.get('remediated_ibm') if row.get('accepted_iteration_id') else row.get('original_ibm')
+        row['result_ibm_score']=row.get('remediated_ibm_score') if row.get('accepted_iteration_id') else row.get('original_ibm_score')
+        row['display_progress_message']=retained_progress(row,row.get('retained_iteration_number'),result[0],result[1],_)
+        if row.get('accepted_iteration_id') is not None and row.get('retained_iteration_number') is not None:
+            row['latest_actor']='Acceptance coordinator'
+        row['failure_category']=failure_category(row)
+        row["improvement"]=improvement_metrics(row.get("original_axe"),row.get("result_axe"),row.get("original_lighthouse"),row.get("result_lighthouse"))
+        row['ibm_reduction']=ibm_reduction(row.get('original_ibm'),row.get('result_ibm'))
+    if live_ids is not None:
+        from remediation_listing import hydrate_taxonomy
+        hydrate_taxonomy(histories, get_connection)
+        return histories, None
     axe_pairs=[(float(row["original_axe"]),float(row["remediated_axe"])) for row in accepted if row["original_axe"] is not None and row["remediated_axe"] is not None]
     lighthouse_summary=global_lighthouse_metrics(completed)
-    aim_gains=[float(row["remediated_aim"])-float(row["original_aim"]) for row in accepted if row.get("original_aim") is not None and row["remediated_aim"] is not None]
+    ibm_pairs=[(float(row["original_ibm"]),float(row["remediated_ibm"])) for row in accepted if row.get("original_ibm") is not None and row.get("remediated_ibm") is not None]
     dom_values=[float(row["remediated_dom_distance"]) for row in accepted if row.get("remediated_dom_distance") is not None]
+    from remediation_report_presentation import retention_summary
     retention=[]
     for row in accepted:
-        try: retention.append(float((json.loads(row.get("accepted_strategy_json") or "{}").get("content_retention") or {}).get("text_percent")))
-        except (ValueError,TypeError,AttributeError): pass
+        try:
+            strategy = json.loads(row.get("accepted_strategy_json") or "{}")
+            evidence = strategy.get('content_retention') or (strategy.get('source_fidelity') or {}).get('retention')
+            value = retention_summary(evidence)['percent']
+            if value is not None:
+                retention.append(value)
+        except (ValueError, TypeError, AttributeError):
+            pass
     axe_original=sum(pair[0] for pair in axe_pairs)
     axe_remediated=sum(pair[1] for pair in axe_pairs)
-    summary={"total":len(histories),"active":sum(row["status"] in {"queued","running"} for row in histories),"accepted":len(accepted),"completed":len(completed),"cost":sum(float(row["total_cost_usd"] or 0) for row in histories),"axe_original_total":axe_original,"axe_remediated_total":axe_remediated,"axe_removed_total":axe_original-axe_remediated,"axe_improvement_percent":100*(axe_original-axe_remediated)/axe_original if axe_original else None,"lighthouse_headroom_percent":lighthouse_summary["headroom_percent"],"average_lighthouse_gain":lighthouse_summary["average_gain"],"average_aim_gain":sum(aim_gains)/len(aim_gains) if aim_gains else None,"average_dom":sum(dom_values)/len(dom_values) if dom_values else None,"average_retention":sum(retention)/len(retention) if retention else None}
+    summary={"total":len(histories),"active":sum(row["status"] in {"queued","running"} for row in histories),"accepted":len(accepted),"completed":len(completed),"cost":sum(float(row["total_cost_usd"] or 0) for row in histories),"axe_original_total":axe_original,"axe_remediated_total":axe_remediated,"axe_removed_total":axe_original-axe_remediated,"axe_improvement_percent":100*(axe_original-axe_remediated)/axe_original if axe_original else None,"lighthouse_headroom_percent":lighthouse_summary["headroom_percent"],"average_lighthouse_gain":lighthouse_summary["average_gain"],"average_dom":sum(dom_values)/len(dom_values) if dom_values else None,"average_retention":sum(retention)/len(retention) if retention else None}
+    from summary_metrics import observed_reducer_rankings
+    measured_axe = [float(row['result_axe']) for row in accepted if row.get('result_axe') is not None]
+    measured_lighthouse = [float(row['result_lighthouse']) for row in accepted if row.get('result_lighthouse') is not None]
+    ibm_original=sum(pair[0] for pair in ibm_pairs); ibm_remediated=sum(pair[1] for pair in ibm_pairs)
+    summary.update(ibm_runs=len(ibm_pairs),ibm_original_total=ibm_original,ibm_remediated_total=ibm_remediated,
+                   ibm_improvement_percent=100*(ibm_original-ibm_remediated)/ibm_original if ibm_original else None,
+                   average_ibm=ibm_remediated/len(ibm_pairs) if ibm_pairs else None)
+    summary['average_axe'] = sum(measured_axe) / len(measured_axe) if measured_axe else None
+    summary['average_lighthouse'] = sum(measured_lighthouse) / len(measured_lighthouse) if measured_lighthouse else None
+    summary['strategy_reducers'] = observed_reducer_rankings(accepted, strategies=True)
+    summary['model_reducers'] = observed_reducer_rankings(accepted)
     summary['historical_import_cost'] = sum(float(row['total_cost_usd'] or 0) for row in histories if row.get('import_provenance_json'))
     summary['cost'] -= summary['historical_import_cost']
-    return render_template("remediation_history.html", runs=histories, summary=summary, has_active=bool(summary["active"]))
+    summary['total_seconds'] = sum(float(row.get('execution_seconds') or 0) for row in histories)
+    from remediation_listing import hydrate_taxonomy
+    hydrate_taxonomy(histories, get_connection)
+    return histories, summary
 
 
-@remediation_bp.post("/<int:run_id>/delete")
-def delete_run(run_id):
+@remediation_bp.post('/<int:run_id>/stop')
+def stop_run(run_id):
+    from harness.routes import protect
+    from harness.store import Store
+    from harness.run_stop import requested, request_stop
+    protect()
+    connection = get_connection()
+    cursor = connection.cursor(dictionary=True)
+    try:
+        cursor.execute('SELECT id,status FROM remediation_runs WHERE id=%s', (run_id,))
+        run = cursor.fetchone()
+        if not run:
+            abort(404)
+        if run['status'] not in {'queued', 'running'}:
+            return jsonify(error=_('This execution has already finished.')), 409
+        store = Store(current_app.config.get('HARNESS_ROOT'))
+        if not requested(store, run_id):
+            request_stop(store, run_id)
+            cursor.execute('INSERT INTO remediation_events (run_id,actor,event_type,message,details_json,created_at) VALUES (%s,%s,%s,%s,%s,%s)',
+                           (run_id, 'User', 'stop_requested', 'Stop requested by user', '{}', now_local()))
+        if run['status'] == 'queued':
+            cursor.execute("UPDATE remediation_runs SET status='stopped',current_phase='complete',progress_message=%s,completed_at=%s WHERE id=%s AND status='queued'",
+                           ('Stopped by user before execution.', now_local(), run_id))
+        connection.commit()
+    finally:
+        cursor.close()
+        connection.close()
+    if request.accept_mimetypes.best == 'application/json':
+        return jsonify(stop_requested=True), 202
+    return redirect(url_for('remediation.run_detail', run_id=run_id))
+
+
+import threading as _threading
+_PURGE_LOCK = _threading.Lock()
+_PURGE_PENDING = set()
+_PURGE_WORKER = None
+
+
+AUDIT_OUTPUT_PATTERN = r"origin_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+
+def remove_unreferenced_audit_outputs(results_root="/results/raw", min_age_seconds=3600, dry_run=False):
+    """Each audit writes an origin_<uuid> folder; runs deleted earlier left
+    theirs behind. Remove folders that neither the harness catalogue nor any stored row names,
+    sparing recent ones (an audit writes its folder before anything records it)."""
+    import os, re, shutil, sqlite3, time
+    pattern = re.compile(AUDIT_OUTPUT_PATTERN)
+    root = Path(results_root)
+    if not root.is_dir():
+        return {"folders": 0, "removed": 0, "bytes": 0}
+    folders = {entry.name for entry in root.iterdir() if entry.is_dir() and pattern.fullmatch(entry.name)}
+    cited = set()
+    store_path = Path(os.getenv("HARNESS_ROOT", "/data/harness")) / "catalogue.sqlite3"
+    from contextlib import closing
+    with closing(sqlite3.connect(f"file:{store_path}?mode=ro", uri=True, timeout=60)) as db:
+        for (payload,) in db.execute("SELECT payload FROM records WHERE payload LIKE '%origin_%'"):
+            cited.update(pattern.findall(payload))
+    conn = get_connection(); cursor = conn.cursor()
+    try:
+        cursor.execute("""SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=DATABASE()
+                          AND data_type IN ('char','varchar','text','mediumtext','longtext','json')""")
+        for table, column in cursor.fetchall():
+            cursor.execute(f"SELECT `{column}` FROM `{table}` WHERE `{column}` LIKE %s", ("%origin_%",))
+            for (value,) in cursor.fetchall():
+                cited.update(pattern.findall(str(value)))
+    finally:
+        cursor.close(); conn.close()
+    now = time.time(); removed = 0; size = 0
+    for name in sorted(folders - cited):
+        path = root / name
+        if now - path.stat().st_mtime < min_age_seconds:
+            continue
+        size += sum(file.stat().st_size for file in path.rglob("*") if file.is_file())
+        removed += 1
+        if not dry_run:
+            shutil.rmtree(path, ignore_errors=True)
+    return {"folders": len(folders), "cited": len(folders & cited), "removed": removed, "bytes": size}
+
+
+def queue_harness_purge(run_id, logger, app=None):
+    """Purge deleted runs' harness campaigns after the response, one catalogue scan per batch:
+    a bulk deletion of ten runs started ten concurrent scans that contended for the write lock.
+
+    The thread needs the application: without its context the cleaning of result folders failed
+    on every deletion and 1,600 of them stayed on disk."""
+    global _PURGE_WORKER
+    from contextlib import nullcontext
+    with _PURGE_LOCK:
+        _PURGE_PENDING.add(f"sql-run-{run_id}")
+        if _PURGE_WORKER is not None:
+            return
+
+        def drain():
+            global _PURGE_WORKER
+            import time
+            from harness.store import Store
+            time.sleep(2)  # let the rest of a bulk deletion join this batch
+            while True:
+                with _PURGE_LOCK:
+                    batch = sorted(_PURGE_PENDING); _PURGE_PENDING.clear()
+                    if not batch:
+                        _PURGE_WORKER = None
+                        return
+                try:
+                    with app.app_context() if app is not None else nullcontext():
+                        Store().purge_runs(batch)
+                        remove_unreferenced_audit_outputs()
+                except Exception:
+                    logger.exception("Harness records of runs %s could not be purged", batch)
+
+        _PURGE_WORKER = _threading.Thread(target=drain, daemon=True, name="harness-purge")
+        _PURGE_WORKER.start()
+
+
+def _unused_launch_copy(cursor, result_id):
+    if not result_id:
+        return None
+    cursor.execute("SELECT id,experiment_id,provenance FROM experiment_results WHERE id=%s",(result_id,)); row=cursor.fetchone()
+    if not row or row.get("provenance")!="cache":
+        return None
+    cursor.execute("SELECT COUNT(*) total FROM remediation_runs WHERE source_result_id=%s",(result_id,))
+    return None if int((cursor.fetchone() or {}).get("total") or 0) else row
+
+
+def delete_run_records(run_id):
+    """Delete one run, its published result and its files. Returns (category, message)."""
     conn=get_connection(); cursor=conn.cursor(dictionary=True)
-    cursor.execute("SELECT id,status,published_experiment_id FROM remediation_runs WHERE id=%s",(run_id,)); run=cursor.fetchone()
+    cursor.execute("SELECT id,status,published_experiment_id,source_result_id FROM remediation_runs WHERE id=%s",(run_id,)); run=cursor.fetchone()
     if not run:
-        cursor.close(); conn.close(); flash(_("The requested remediation run does not exist."),"warning"); return redirect(url_for("remediation.runs"))
+        cursor.close(); conn.close(); return "warning", _("The requested remediation run does not exist.")
     if run["status"] in {"queued","running"}:
-        cursor.close(); conn.close(); flash(_("A queued or running remediation cannot be deleted."),"warning"); return redirect(url_for("remediation.runs"))
-    cursor.execute("SELECT COUNT(*) total FROM comparison_members WHERE source_remediation_run_id=%s",(run_id,))
-    comparison_count=int((cursor.fetchone() or {}).get("total") or 0)
-    if comparison_count:
-        cursor.close(); conn.close(); flash(_("This remediation is used by %(count)s comparison(s). Remove it from those comparisons before deleting the run.",count=comparison_count),"warning"); return redirect(url_for("remediation.runs"))
+        cursor.close(); conn.close(); return "warning", _("A queued or running remediation cannot be deleted.")
     published_id=run.get("published_experiment_id")
     if published_id:
         cursor.execute("""SELECT COUNT(*) total FROM remediation_runs rr JOIN experiment_results er ON er.id=rr.source_result_id WHERE rr.id<>%s AND er.experiment_id=%s""",(run_id,published_id))
         if int((cursor.fetchone() or {}).get("total") or 0):
-            cursor.close(); conn.close(); flash(_("This result is the source of another remediation run and cannot be deleted."),"warning"); return redirect(url_for("remediation.runs"))
+            cursor.close(); conn.close(); return "warning", _("This result is the source of another remediation run and cannot be deleted.")
     cursor.execute("SELECT output_path,screenshot_path FROM remediation_iterations WHERE run_id=%s",(run_id,)); artifacts=cursor.fetchall()
     try:
         cursor.execute("DELETE FROM remediation_runs WHERE id=%s",(run_id,))
+        # A launch copies its stored source into a new evaluation
+        # (provenance 'cache'); once no run uses that copy it is a leftover, and so is the
+        # evaluation when it empties. Acquired results are never removed here.
+        launch_copy=_unused_launch_copy(cursor,run.get("source_result_id"))
+        if launch_copy:
+            cursor.execute("DELETE FROM experiment_results WHERE id=%s",(launch_copy["id"],))
+            cursor.execute("SELECT COUNT(*) total FROM experiment_results WHERE experiment_id=%s",(launch_copy["experiment_id"],))
+            if not int((cursor.fetchone() or {}).get("total") or 0):
+                cursor.execute("DELETE FROM experiment_environment WHERE experiment_id=%s",(launch_copy["experiment_id"],))
+                cursor.execute("DELETE FROM experiments WHERE id=%s",(launch_copy["experiment_id"],))
+            else:
+                launch_copy=dict(launch_copy,keep_directory=True)
         if published_id:
             cursor.execute("DELETE FROM experiment_results WHERE experiment_id=%s",(published_id,))
             cursor.execute("DELETE FROM experiment_environment WHERE experiment_id=%s",(published_id,))
             cursor.execute("DELETE FROM experiments WHERE id=%s",(published_id,))
         conn.commit()
     except Exception:
-        conn.rollback(); cursor.close(); conn.close(); flash(_("The remediation run could not be deleted."),"danger"); return redirect(url_for("remediation.runs"))
+        conn.rollback(); cursor.close(); conn.close(); return "danger", _("The remediation run could not be deleted.")
     cursor.close(); conn.close()
     dataset_root=(DATASET_ROOT/"remediations").resolve(); run_directory=(dataset_root/str(run_id)).resolve()
     if dataset_root in run_directory.parents and run_directory.is_dir(): shutil.rmtree(run_directory,ignore_errors=True)
@@ -331,144 +593,120 @@ def delete_run(run_id):
         screenshot=Path(item["screenshot_path"]).resolve() if item.get("screenshot_path") else None
         if screenshot and results_root in screenshot.parents and screenshot.parent.name.startswith(f"experiment_remediation_{run_id}_"): directories.add(screenshot.parent)
     if published_id: directories.add(results_root/f"experiment_{published_id}")
+    if launch_copy and not launch_copy.get("keep_directory"): directories.add(results_root/f"experiment_{launch_copy['experiment_id']}")
     for directory in directories:
         resolved=directory.resolve()
         if results_root in resolved.parents and resolved.is_dir(): shutil.rmtree(resolved,ignore_errors=True)
-    flash(_("Remediation run and its generated evidence were deleted."),"success")
+    # Also remove the run's harness campaign (records, ledger, blobs).
+    queue_harness_purge(run_id, current_app.logger, current_app._get_current_object())
+    return "success", _("Remediation run and its generated evidence were deleted.")
+
+
+@remediation_bp.post("/<int:run_id>/delete")
+def delete_run(run_id):
+    category,message=delete_run_records(run_id)
+    flash(message,category)
     return redirect(url_for("remediation.runs"))
 
 
-@remediation_bp.route("/new", methods=["GET", "POST"])
-def new_run():
-    settings=get_settings(); options=available_llm_options(settings)
-    conn=get_connection(); cursor=conn.cursor(dictionary=True)
-    if request.method == "POST":
-        result_id=request.form.get("source_result_id", type=int); template_id=None
-        cursor.execute("""SELECT r.*,d.storage_key,o.relative_path FROM experiment_results r LEFT JOIN dataset_observations o ON o.id=r.dataset_observation_id LEFT JOIN datasets d ON d.id=o.dataset_id WHERE r.id=%s AND r.status='completed'""", (result_id,))
-        source=cursor.fetchone()
-        if not source or not source_snapshot(source):
-            cursor.close(); conn.close(); flash(_("This legacy acquisition has no stored HTML snapshot and cannot be remediated reproducibly."), "danger"); return redirect(url_for("remediation.new_run"))
-        preservation_levels={0:15,1:35,2:55,3:75,4:90}
-        requested_level=request.form.get("preservation_level",type=int)
-        priority=preservation_levels.get(requested_level,max(0,min(100,request.form.get("accessibility_priority",type=int) or 15)))
-        expert=request.form.get("use_expert_settings")=="on"
-        execution_mode=request.form.get('execution_mode','iterative')
-        if execution_mode not in {'iterative','single_shot','regenerate_only','regenerate_refine'}: execution_mode='iterative'
-        if priority>=75 and execution_mode=='iterative': execution_mode='regenerate_refine'
-        selection="component_knowledge"; rationale="No page template is used. Relevant accessible framework components are retrieved from the acquired page inventory."
-        requested_format=request.form.get("transformation_format","html") if expert else "auto"
-        if requested_format not in {"auto","html","markdown"}: requested_format="auto"
-        page_type=classified_page_type(source_snapshot(source))
-        representation=("markdown" if priority>=80 else "html") if requested_format=="auto" else requested_format
-        recipe=automatic_recipe(priority,execution_mode,settings=settings)
-        requested_temperature=request.form.get("temperature",type=float)
-        temperature=max(0,min(1,requested_temperature if requested_temperature is not None else recipe["temperature"])) if expert else recipe["temperature"]
-        selected_model=request.form.get('selected_model','')
-        try:
-            choice=model_choice(selected_model, settings)
-        except ValueError:
-            cursor.close(); conn.close(); flash(_('Choose a model from the configured slider.'),'danger')
-            return redirect(url_for('remediation.new_run'))
-        mode='user'; tier=choice['tier']
-        generator_model=reviewer_model=choice['model']
-        provider=reviewer=generator_model.split('/',1)[0]
-        maximum=max(1,min(10,request.form.get("max_iterations",type=int) or recipe["iterations"])) if expert else recipe["iterations"]
-        review_policy='automated'  # LLM diagnosis guides patches, never acceptance.
-        title=(request.form.get("title") or f"Remediation of {source.get('display_name') or source['url']}")[:180]
-        # WAVE remains available for separate evaluations, never for the loop.
-        use_wave=False
-        # ACT is the default adaptive aid; researchers can explicitly disable it.
-        # Record it as armed even if the service is unavailable; empty retrieval
-        # must not fabricate advice or prevent retaining an evaluated candidate.
-        act_default='off' if request.form.get('act_grounding_configured')=='1' else 'on'
-        use_rag=request.form.get('act_grounding',act_default) != 'off'
-        if execution_mode=='single_shot':
-            maximum=1; review_policy='automated'; use_rag=False; representation='html'
-        if execution_mode in {'regenerate_only','regenerate_refine'}:
-            if not expert or requested_temperature is None: temperature=.5
-            review_policy='automated'
-            if execution_mode=='regenerate_only': maximum=1; use_rag=False
-            design_base=request.form.get('regeneration_framework','bootstrap')
-            if design_base not in {'bootstrap','pico','bulma'}:
-                cursor.close(); conn.close(); flash(_('Choose a supported design base.'),'danger'); return redirect(url_for('remediation.new_run'))
-            selection={'bootstrap':'vera_reference','pico':'pico_reference','bulma':'bulma_reference'}[design_base]
-            rationale='Mandatory '+design_base+' design base with page-type reference; later iterations use localized patches.'
-        rag_top_k=max(2,min(12,request.form.get("rag_top_k",type=int) or recipe["rag_top_k"])) if expert else recipe["rag_top_k"]
-        max_cost=max(0.01,min(100,request.form.get("max_cost_usd",type=float) or recipe["cost"])) if expert else recipe["cost"]
-        max_seconds=max(30,min(7200,request.form.get("max_execution_seconds",type=int) or recipe["seconds"])) if expert else recipe["seconds"]
-        min_lighthouse=max(0,min(100,request.form.get("min_lighthouse",type=int) if request.form.get("min_lighthouse") is not None else recipe["lighthouse"])) if expert else recipe["lighthouse"]
-        max_axe=max(0,request.form.get("max_axe",type=int) if request.form.get("max_axe") is not None else recipe["axe"]) if expert else recipe["axe"]
-        min_aim=None  # No paid WAVE criterion in remediation.
-        cursor.execute("""INSERT INTO remediation_runs (source_result_id,template_id,title,transformation_format,generator_provider,generator_model,reviewer_provider,reviewer_model,max_iterations,min_lighthouse,max_axe,min_aim,status,created_at,accessibility_priority,temperature,template_selection,template_rationale,use_wave,model_selection_mode,model_cost_tier,allowed_models_json,max_dom_distance,enforce_dom_distance,review_policy,max_cost_usd,max_execution_seconds,use_rag,rag_top_k) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-          (result_id,template_id,title,representation,provider,generator_model,reviewer,reviewer_model,maximum,min_lighthouse,max_axe,min_aim if use_wave else None,now_local(),priority,temperature,selection,rationale,use_wave,mode,tier,json.dumps([generator_model]),priority,False,review_policy,max_cost,max_seconds,use_rag,rag_top_k))
-        run_id=cursor.lastrowid
-        cursor.execute('UPDATE remediation_runs SET model_config_json=%s WHERE id=%s',(json.dumps(frozen_model_configuration(choice)),run_id))
-        cursor.execute('UPDATE remediation_runs SET use_expert_settings=%s WHERE id=%s',(expert,run_id))
-        if generator_model.startswith('ollama/'):
-            from local_llm import local_configuration
-            cursor.execute('UPDATE remediation_runs SET local_llm_config_json=%s WHERE id=%s',
-                           (json.dumps(local_configuration(settings)), run_id))
-        cursor.execute('UPDATE remediation_runs SET execution_mode=%s WHERE id=%s',(execution_mode,run_id))
-        evidence_mode=request.form.get("generator_evidence_mode","guided") if expert else "guided"
-        if evidence_mode not in {"guided","localized","independent"}: evidence_mode="guided"
-        cursor.execute("UPDATE remediation_runs SET generator_evidence_mode=%s WHERE id=%s",(evidence_mode,run_id))
-        reconstruction_mode=request.form.get("reconstruction_mode","whole_page") if expert else "whole_page"
-        if reconstruction_mode not in {"whole_page","fragmented"}: reconstruction_mode="whole_page"
-        cursor.execute("UPDATE remediation_runs SET reconstruction_mode=%s WHERE id=%s",(reconstruction_mode,run_id))
-        markdown_provider=request.form.get("markdown_provider","local") if expert else "local"
-        if markdown_provider not in {"local","jina"}: markdown_provider="local"
-        cursor.execute("UPDATE remediation_runs SET markdown_provider=%s WHERE id=%s",(markdown_provider,run_id))
-        conn.commit(); cursor.close(); conn.close(); return redirect(url_for("remediation.run_detail",run_id=run_id))
-    cursor.execute("""SELECT r.id,r.normalized_url,CASE WHEN e.source_type='local_html' THEN COALESCE(r.display_name,o.observation_key) ELSE COALESCE(r.captured_url,r.url) END display_name,r.url acquired_url,r.axe_wcag_violations AS axe_violations,r.lighthouse_score,r.wave_aim_score,r.evaluated_at,e.title,d.storage_key,o.relative_path,r.source_snapshot_path,r.response_source_path FROM experiment_results r JOIN experiments e ON e.id=r.experiment_id LEFT JOIN dataset_observations o ON o.id=r.dataset_observation_id LEFT JOIN datasets d ON d.id=o.dataset_id WHERE r.status='completed' ORDER BY r.evaluated_at DESC,r.id DESC""")
-    sources=cursor.fetchall()
-    for row in sources: row["snapshot_available"]=bool(source_snapshot(row))
-    cursor.close(); conn.close()
-    return render_template("remediation_runs.html",sources=sources,llms=options,model_choices=model_choices(settings),expert_models={c['model']:c['name'] for c in model_choices(settings)},rag=rag_status(),common_conditions=common_conditions(settings),control_copy=control_copy(_))
-
-
-@remediation_bp.post("/<int:run_id>/compare")
-def compare_with_original(run_id):
-    from routes.comparisons import insert_members, insert_remediation_members
-    conn=get_connection(); cursor=conn.cursor(dictionary=True)
-    cursor.execute("""SELECT rr.id,rr.source_result_id,COALESCE(er.display_name,o.display_name,o.observation_key,er.url) source_name
-                      FROM remediation_runs rr JOIN experiment_results er ON er.id=rr.source_result_id
-                      LEFT JOIN dataset_observations o ON o.id=er.dataset_observation_id
-                      WHERE rr.id=%s AND rr.status IN ('accepted','completed_with_warnings') FOR UPDATE""",(run_id,)); run=cursor.fetchone()
-    if not run:
-        cursor.close(); conn.close(); flash(_("Only an accepted remediation can be compared with its original."),"warning"); return redirect(url_for("remediation.run_detail",run_id=run_id))
+@remediation_bp.post("/delete")
+def delete_runs():
+    """Bulk deletion: each run is deleted on its own; refusals are reported by ID."""
     try:
-        # Serialize clicks on this run. Reuse only its two-member comparison,
-        # never a larger research study that happens to include the same run.
-        cursor.execute("""SELECT comparison_id FROM comparison_members
-            GROUP BY comparison_id HAVING COUNT(*)=2
-            AND SUM(source_result_id=%s)=1 AND SUM(source_remediation_run_id=%s)=1
-            ORDER BY comparison_id LIMIT 1""", (run['source_result_id'], run_id))
-        existing = cursor.fetchone()
-        if existing:
-            comparison_id = existing['comparison_id']
-            conn.commit(); cursor.close(); conn.close()
-            return redirect(url_for('comparisons.comparison_detail', comparison_id=comparison_id))
-        timestamp=now_local(); title=f"{run['source_name']} · original vs remediated"[:160]
-        cursor.execute("INSERT INTO comparison_studies (title,dimension_label,created_at,updated_at) VALUES (%s,'Version',%s,%s)",(title,timestamp,timestamp)); comparison_id=cursor.lastrowid
-        if insert_members(cursor,comparison_id,[run["source_result_id"]],"Original") != 1 or insert_remediation_members(cursor,comparison_id,[run_id],"Remediated") != 1:
-            raise ValueError('The original/candidate pair is incomplete')
-        cursor.execute("UPDATE comparison_members SET is_baseline=TRUE,pair_key=%s WHERE comparison_id=%s AND source_result_id=%s",(f"remediation-{run_id}",comparison_id,run["source_result_id"]))
-        cursor.execute("UPDATE comparison_members SET pair_key=%s WHERE comparison_id=%s AND source_remediation_run_id=%s",(f"remediation-{run_id}",comparison_id,run_id))
-        conn.commit()
-    except Exception:
-        conn.rollback(); cursor.close(); conn.close(); flash(_("The comparison could not be created."),"danger"); return redirect(url_for("remediation.run_detail",run_id=run_id))
-    cursor.close(); conn.close()
-    return redirect(url_for("comparisons.comparison_detail",comparison_id=comparison_id))
+        ids=sorted({int(value) for value in request.form.getlist("run_ids")})
+    except ValueError:
+        flash(_("Invalid remediation selection."),"warning"); return redirect(url_for("remediation.runs"))
+    deleted,refused=[],[]
+    for run_id in ids:
+        category,message=delete_run_records(run_id)
+        (deleted if category=="success" else refused).append((run_id,message))
+    if deleted:
+        flash(_("%(count)s remediation run(s) deleted: %(ids)s.",count=len(deleted),ids=", ".join(f"#{item[0]}" for item in deleted)),"success")
+    for run_id,message in refused:
+        flash(f"#{run_id}: {message}","warning")
+    return redirect(url_for("remediation.runs"))
+
+
+
+
+
+
+
+
+@remediation_bp.route('/new', methods=['GET', 'POST'])
+def new_run():
+    if request.method == 'GET':
+        return redirect(url_for('workspace.launch'))
+    from remediation_submission import create_remediation
+    from harness.routes import protect
+    protect()
+    try:
+        ident = create_remediation(request.form, get_settings())
+    except ValueError as error:
+        flash(str(error), 'danger')
+        return redirect(url_for('workspace.launch'))
+    return redirect(url_for('remediation.run_detail', run_id=ident))
+
+
+@remediation_bp.get('/<int:run_id>/live-events')
+def live_events(run_id):
+    from harness.store import Store
+    from remediation_live_events import change_stream
+    store=Store(current_app.config.get('HARNESS_ROOT'))
+    def recorded_state():
+        conn=get_connection();cursor=conn.cursor(dictionary=True)
+        try:
+            cursor.execute("SELECT status,current_phase,current_iteration,progress_percent,progress_message,total_cost_usd,harness_config_json FROM remediation_runs WHERE id=%s",(run_id,))
+            state=cursor.fetchone()
+            if not state:return None
+            cursor.execute('SELECT MAX(id) latest,COUNT(*) count FROM remediation_events WHERE run_id=%s',(run_id,))
+            state['events']=cursor.fetchone()
+            cursor.execute('SELECT MAX(id) latest,COUNT(*) count FROM remediation_iterations WHERE run_id=%s',(run_id,))
+            state['iterations']=cursor.fetchone()
+        finally:cursor.close();conn.close()
+        config=json.loads(state.pop('harness_config_json') or '{}')
+        with store.connect()as db:
+            if config.get('campaign_id'):
+                state['receipts']=tuple(db.execute('SELECT MAX(created),COUNT(*) FROM records WHERE campaign=?',(config['campaign_id'],)).fetchone())
+            row=db.execute('SELECT revision FROM checkpoints WHERE id=?',('sql-run-'+str(run_id)+'-taxonomy-progress',)).fetchone()
+            state['taxonomy_revision']=row[0]if row else 0
+            if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='calls'").fetchone():
+                state['provider_calls']=[tuple(row) for row in db.execute('SELECT id,status,response_id FROM calls WHERE run=? ORDER BY created,id',('sql-run-'+str(run_id),))]
+        return state
+    if recorded_state()is None:return Response(status=404)
+    return Response(stream_with_context(change_stream(recorded_state)),mimetype='text/event-stream',
+        headers={'Cache-Control':'no-cache, no-store','X-Accel-Buffering':'no'})
 
 
 @remediation_bp.get("/<int:run_id>")
 def run_detail(run_id):
     conn=get_connection(); cursor=conn.cursor(dictionary=True)
-    cursor.execute("""SELECT rr.*,COALESCE(r.display_name,r.page_title,r.url) source_name,r.url source_url,r.axe_wcag_violations original_axe,r.axe_raw_path source_axe_raw_path,r.lighthouse_score original_lighthouse,r.wave_aim_score original_aim,t.name template_name FROM remediation_runs rr JOIN experiment_results r ON r.id=rr.source_result_id LEFT JOIN remediation_templates t ON t.id=rr.template_id WHERE rr.id=%s""",(run_id,)); run=cursor.fetchone()
+    cursor.execute("""SELECT rr.*,COALESCE(r.display_name,r.page_title,r.url) source_name,r.url source_url,COALESCE(rr.baseline_axe,r.axe_wcag_violations) original_axe,r.axe_raw_path source_axe_raw_path,COALESCE(rr.baseline_lighthouse,r.lighthouse_score) original_lighthouse,COALESCE(rr.baseline_ibm,r.ibm_violations) original_ibm,COALESCE(rr.baseline_ibm_score,r.ibm_score) original_ibm_score,t.name template_name FROM remediation_runs rr JOIN experiment_results r ON r.id=rr.source_result_id LEFT JOIN remediation_templates t ON t.id=rr.template_id WHERE rr.id=%s""",(run_id,)); run=cursor.fetchone()
     if not run: cursor.close(); conn.close(); return redirect(url_for("remediation.runs"))
     cursor.execute("SELECT * FROM remediation_iterations WHERE run_id=%s ORDER BY iteration_number",(run_id,)); iterations=[project_wcag(row) for row in cursor.fetchall()]
     cursor.execute("SELECT * FROM remediation_events WHERE run_id=%s ORDER BY id",(run_id,)); events=cursor.fetchall()
     model_roles={}; category_counts={"Syntactic":0,"Semantic":0,"Layout":0}; taxonomy=None
+    from harness.store import Store
+    import hashlib
+    store = Store(current_app.config.get('HARNESS_ROOT'))
+    try:
+        config = json.loads(run.get('harness_config_json') or '{}')
+    except (TypeError, ValueError):
+        config = {}
+    campaign = config.get('campaign_id')
+    continuations = store.list('progress_continuation', campaign) if campaign else []
+    continuation_by_iteration = {
+        row['data']['reference_limits'].get('iteration'): row['data']
+        for row in continuations if row['data'].get('run_id') == 'sql-run-' + str(run_id)
+    }
+    try:
+        displayed_outcome = json.loads(run.get('harness_outcome_json') or '{}')
+    except (TypeError, ValueError):
+        displayed_outcome = {}
+    run['visual_review_diagnostic'] = displayed_outcome.get('candidate_review_mode') == 'diagnostic-only'
+    if displayed_outcome.get('resource_scope') == 'cleaned-experimental-execution':
+        # Superseded continuation events are available in the cleanup archive.
+        continuation_by_iteration = {}
     for item in iterations:
         for field,target in (("dom_changes_json","dom_changes"),("specialist_reviews_json","specialist_reviews"),("agent_usage_json","agent_usage"),("strategy_json","strategy")):
             fallback="{}" if target in {"dom_changes","strategy"} else "[]"
@@ -480,6 +718,8 @@ def run_detail(run_id):
             item['strategy'].setdefault('approach',{})['name']='Zero-shot — single call'
             item['strategy']['repair_engine']='Zero-shot prompting; one generation call; no planner, checker feedback, RAG, screenshot or repair postprocessor'
         iteration_presentation(item, run_id, DATASET_ROOT)
+        item['continuation_review'] = continuation_by_iteration.get(item['iteration_number'])
+        target_presentation(run,item)
         recorded_roles=[(entry.get('role') or 'Agent',entry.get('model')) for entry in item['agent_usage'] if isinstance(entry,dict)]
         if not recorded_roles:
             recorded_roles=[('Generator',item.get('generator_model'))]
@@ -499,22 +739,79 @@ def run_detail(run_id):
                 taxonomy['original']=axe_taxonomy(run['source_axe_raw_path'])
                 taxonomy['candidate']=axe_taxonomy(item['axe_raw_path'])
     participants=[{"model":model,"roles":", ".join(sorted(roles))} for model,roles in model_roles.items()]
+    from harness.store import Store
+    events=decision_activity_events(run,events,Store(current_app.config.get('HARNESS_ROOT')),get_settings()['app_timezone'],str(get_locale()))
     for event in events:
         event_presentation(event)
-    accepted_item=next((item for item in reversed(iterations) if item.get("decision")=="accept"),None)
-    measurable=[item for item in iterations if item.get("axe_violations") is not None and item.get("lighthouse_score") is not None]
-    retained_item=next((item for item in iterations if item['id']==run.get('accepted_iteration_id')),None)
-    best=retained_item or accepted_item or (min(measurable,key=lambda item:max(float(item["axe_violations"])-float(run["max_axe"]),0)+max(float(run["min_lighthouse"])-float(item["lighthouse_score"]),0)) if measurable else None)
+        event['activity_message']=progress_presentation(event['activity_message'],_)
+    run['display_progress_message']=progress_presentation(run.get('progress_message'),_)
+    run['live_participants']=live_loop_participants(events)
+    run['live_provider_activity']=live_provider_activity(Store(current_app.config.get('HARNESS_ROOT')),run_id)
+    run['live_taxonomy_progress']=Store(current_app.config.get('HARNESS_ROOT')).checkpoint('sql-run-'+str(run_id)+'-taxonomy-progress')[0]
+    rejected_best=best_measured(run,iterations)
+    best=retained_summary(run,iterations)
+    run['execution_counts'] = execution_counts(run, iterations)
+    from harness.run_stop import requested
+    run['stop_requested'] = requested(store, run_id)
+    ordinals = iteration_ordinals(iterations)
+    for item in iterations:
+        item['display_iteration_number'] = ordinals[item['id']]
+    if best and best.get('id') in ordinals:
+        best['display_iteration_number'] = ordinals[best['id']]
+    if rejected_best and best and rejected_best.get('id')==best.get('id'):rejected_best=None
+    try: run['harness_outcome']=json.loads(run.get('harness_outcome_json') or 'null')
+    except (ValueError,TypeError):run['harness_outcome']=None
+    from remediation_stop_presentation import stop_notice
+    stop_manifest = None
+    stop_reason = run.get('error_message') or (run['harness_outcome'] or {}).get('stop_reason') or ''
+    if campaign and 'per-call cost limit' in stop_reason.lower():
+        try:
+            stop_manifest = store.get(campaign)['data']
+        except KeyError:
+            pass
+    run['stop_notice'] = stop_notice(run, _, stop_manifest)
+    from remediation_continuation_presentation import continuation_note
+    for index, item in enumerate(iterations):
+        item['continuation_note'] = continuation_note(item, run, index < len(iterations) - 1, _)
+    if best:run['recorded_output_format']=best.get('recorded_output_format')
+    run["result_ibm"]=best.get("ibm_violations") if best else run.get("original_ibm")
+    run["result_ibm_score"]=best.get("ibm_score") if best else run.get("original_ibm_score")
+    run['display_progress_message']=retained_progress(run,best.get('display_iteration_number') if best else None,
+        best.get('axe_violations') if best else None,best.get('lighthouse_score') if best else None,_)
     run["improvement"]=improvement_metrics(run.get("original_axe"),best.get("axe_violations") if best else None,run.get("original_lighthouse"),best.get("lighthouse_score") if best else None)
+    run["ibm_reduction"]=ibm_reduction(run.get("original_ibm"),run.get("result_ibm"))
     run['presentation_priority']=presentation_priority(run.get('accessibility_priority'),best.get('strategy',{}) if best else None)
     initial_strategy=iterations[0].get('strategy',{}) if iterations else {}
     run['presentation_name']=presentation_name(run.get('accessibility_priority'),initial_strategy)
-    run['model_presentation']=run_model_presentation(run)
-    cursor.close(); conn.close()
+    from harness.store import Store
+    run['dynamic_level']=dynamic_presentation(run,Store(current_app.config.get('HARNESS_ROOT')))
+    run['applied_efforts']={}
+    for item in iterations:
+        effort=((item.get('strategy') or {}).get('reasoning_policy') or {}).get('generator_requested_effort')
+        efforts=run['applied_efforts'].setdefault(item.get('generator_model'),[])
+        if effort and (not efforts or efforts[-1]!=effort):
+            efforts.append(effort)
+    if run['dynamic_level']:
+        run['presentation_name']='Dynamic harness'
+        run['presentation_priority']=105
+    from remediation_interventions import presentation
+    run.update(presentation(run,initial_strategy))
+    from remediation_route_presentation import execution_route
+    route_decisions = store.list('decision', campaign) if run['dynamic_level'] and campaign else []
+    run['execution_route'] = execution_route(run, iterations, route_decisions)
+    from remediation_model_choices import current_colors
+    run['model_presentation']=run_model_presentation(run, current_colors())
+    from accessibility_taxonomy.presentation import details as taxonomy_details
+    run['taxonomy_details']=taxonomy_details((run.get('harness_outcome') or {}).get('taxonomy_measurement'),Store(current_app.config.get('HARNESS_ROOT')))
     report_candidate_available=bool(best and best.get('output_path') and Path(best['output_path']).is_file())
-    response = Response(render_template("remediation_detail.html",run=run,iterations=iterations,participants=participants,events=events,category_counts=category_counts,taxonomy=taxonomy,best_candidate=best,report_candidate_available=report_candidate_available,partial_report=request.args.get('live') == '1'), mimetype='text/html')
+    response = Response(render_template("remediation_detail.html",run=run,iterations=iterations,participants=participants,events=events,category_counts=category_counts,taxonomy=taxonomy,best_candidate=best,rejected_best=rejected_best,report_candidate_available=report_candidate_available,partial_report=request.args.get('live') == '1'), mimetype='text/html')
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+
+
+
 
 
 @remediation_bp.get("/<int:run_id>/iterations/<int:iteration_id>/candidate")
@@ -527,14 +824,98 @@ def candidate_file(run_id, iteration_id):
     return send_file(path,mimetype="text/html",conditional=True)
 
 
+@remediation_bp.get('/<int:run_id>/iterations/<int:iteration_id>/page')
+def candidate_page(run_id, iteration_id):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute('SELECT output_path FROM remediation_iterations WHERE run_id=%s AND id=%s',
+                       (run_id, iteration_id))
+        item = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+    directory = (DATASET_ROOT / 'remediations' / str(run_id)).resolve()
+    path = Path(item['output_path']).resolve() if item and item.get('output_path') else None
+    if not path or directory not in path.parents or not path.is_file():
+        return Response(status=404)
+    return redirect(url_for('remediation.dataset_page', run_id=run_id,
+                            filename=path.relative_to(directory).as_posix()))
+
+
+from dataset_navigation import isolated_page, serve_dataset_file
+
+
+@remediation_bp.get('/<int:run_id>/original/page')
+def original_page(run_id):
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute('''SELECT r.response_source_path,r.source_snapshot_path,d.storage_key,o.relative_path
+                          FROM remediation_runs rr
+                          JOIN experiment_results r ON r.id=rr.source_result_id
+                          LEFT JOIN dataset_observations o ON o.id=r.dataset_observation_id
+                          LEFT JOIN datasets d ON d.id=o.dataset_id WHERE rr.id=%s''', (run_id,))
+        source = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+    if not source:
+        return Response(status=404)
+    baseline = DATASET_ROOT / 'remediations' / str(run_id) / 'source-baseline.html'
+    if baseline.is_file():
+        return redirect(url_for('remediation.dataset_page', run_id=run_id,
+                                filename='source-baseline.html'))
+    stored_path = source_snapshot(source)
+    if not stored_path:
+        return Response(status=404)
+    return isolated_page(send_file(stored_path, mimetype='text/html', conditional=True))
+
+
+@remediation_bp.get('/<int:run_id>/dataset/<path:filename>')
+def dataset_page(run_id, filename):
+    """Navigate stored pages through the UI, keeping dataset-server internal."""
+    from remediation_saved_page import measured_page
+    from harness.contracts import ContractError
+    try:
+        measured = measured_page(run_id, filename, DATASET_ROOT)
+    except ContractError:
+        return Response(status=409)
+    if measured is not None:
+        return measured
+    directory = DATASET_ROOT / 'remediations' / str(run_id)
+    return serve_dataset_file(directory, filename, DATASET_ROOT)
+
+
+@remediation_bp.get('/<int:run_id>/saved/<token>/<path:filename>')
+def saved_candidate_file(run_id, token, filename):
+    from remediation_saved_page import saved_file
+    return saved_file(run_id, token, filename, DATASET_ROOT)
+
+
 @remediation_bp.get("/<int:run_id>/iterations/<int:iteration_id>/screenshot")
 def candidate_screenshot(run_id, iteration_id):
-    conn=get_connection(); cursor=conn.cursor(dictionary=True)
-    cursor.execute("SELECT screenshot_path FROM remediation_iterations WHERE id=%s AND run_id=%s",(iteration_id,run_id)); item=cursor.fetchone(); cursor.close(); conn.close()
-    path=Path(item["screenshot_path"]).resolve() if item and item.get("screenshot_path") else None
-    allowed=Path("/results/raw").resolve()
-    if not path or allowed not in path.parents or not path.is_file(): return Response(status=404)
-    return send_file(path,mimetype="image/jpeg",conditional=True)
+    from remediation_capture_preview import refreshed_capture
+
+    conn = get_connection()
+    cursor = conn.cursor(dictionary=True)
+    cursor.execute(
+        "SELECT screenshot_path,output_path FROM remediation_iterations WHERE id=%s AND run_id=%s",
+        (iteration_id, run_id))
+    item = cursor.fetchone()
+    cursor.close()
+    conn.close()
+    path = Path(item['screenshot_path']).resolve() if item and item.get('screenshot_path') else None
+    allowed = Path('/results/raw').resolve()
+    if not path or allowed not in path.parents or not path.is_file():
+        return Response(status=404)
+    preview = refreshed_capture(
+        DATASET_ROOT / 'remediations' / str(run_id), iteration_id,
+        item.get('output_path'), path, allowed)
+    response = send_file(preview or path, mimetype='image/jpeg', conditional=True)
+    if preview:
+        response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @remediation_bp.get("/<int:run_id>/original/screenshot")
@@ -545,3 +926,8 @@ def original_screenshot(run_id):
     allowed=Path("/results/raw").resolve()
     if not path or allowed not in path.parents or not path.is_file(): return Response(status=404)
     return send_file(path,mimetype="image/jpeg",conditional=True)
+
+
+@remediation_bp.get('/<int:run_id>/iterations/<int:iteration_id>/open')
+def open_candidate(run_id, iteration_id):
+    return redirect(url_for('remediation.candidate_page', run_id=run_id, iteration_id=iteration_id))

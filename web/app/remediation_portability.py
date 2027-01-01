@@ -11,11 +11,10 @@ import stat
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from paired_measurements import restore_pair, validate_measurements
 from result_portability import ARTIFACT_COLUMNS, json_value, normalize_url
 from warp_export import CHUNK_BYTES
 
-TERMINAL = frozenset({'accepted', 'completed_with_warnings', 'failed'})
+TERMINAL = frozenset({'accepted', 'completed_with_warnings', 'failed', 'stopped'})
 MAX_FILES = 100_000
 MAX_MANIFEST = 64 * 1024**2
 MAX_EVIDENCE = 32 * 1024**3
@@ -126,7 +125,7 @@ def export_manifest(cursor, run_ids, exported_at, raw_root='/results/raw', datas
         for iteration in iterations:
             add(iteration.get('output_path'), owner, required=bool(iteration.get('output_path')))
             # Raw evaluator files live beside the screenshot/Axe report; bundle
-            # that bounded directory, including Lighthouse/WAVE if available.
+            # that bounded directory, including Lighthouse if available.
             parents = set()
             for column in ('screenshot_path', 'axe_raw_path'):
                 path = iteration.get(column)
@@ -141,14 +140,8 @@ def export_manifest(cursor, run_ids, exported_at, raw_root='/results/raw', datas
                 if key.endswith('_json') and value:
                     for path in _paths(json.loads(value) if isinstance(value, str) else value):
                         add(path, owner)
-        entry = {'data': _json_row(run), 'iterations': [_json_row(row) for row in iterations],
-                 'events': [_json_row(row) for row in events]}
-        provenance = run.get('import_provenance_json') or {}
-        if isinstance(provenance, str):
-            provenance = json.loads(provenance)
-        if isinstance(provenance, dict) and 'paired_measurement' in provenance:
-            entry['paired_measurement'] = provenance['paired_measurement']
-        packages.append(entry)
+        packages.append({'data': _json_row(run), 'iterations': [_json_row(row) for row in iterations],
+                         'events': [_json_row(row) for row in events]})
     manifest = {'format': 'warp-remediations', 'version': 1, 'exported_at': exported_at,
                 'sources': list(sources.values()), 'experiments': list(experiments.values()),
                 'templates': list(templates.values()), 'runs': packages,
@@ -263,7 +256,6 @@ def validate_package(package):
     missing = payload.get('missing_optional_files', [])
     if not isinstance(missing, list) or any(not isinstance(row, dict) or row.get('owner') not in owners or not isinstance(row.get('path'), str) for row in missing):
         raise ValueError('Invalid missing-file inventory.')
-    validate_measurements(payload, sources, {(f['owner'], f['path']): f['sha256'] for f in files})
     return payload
 
 
@@ -293,6 +285,7 @@ def import_package(conn, package, payload, imported_at, title='', raw_root='/res
     """Payload must have passed validate_package. One transaction, new IDs only."""
     cursor = conn.cursor(dictionary=True)
     created, mapping, run_map, source_map, experiment_map, template_map = [], {}, {}, {}, {}, {}
+    import projects
     provenance_digest = hashlib.sha256(package.read('remediation.json')).hexdigest()
     try:
         for entry in payload['experiments']:
@@ -301,7 +294,7 @@ def import_package(conn, package, payload, imported_at, title='', raw_root='/res
             restored = dict(old, title=(title or old['title'])[:240] + ' (import)',
                 urls='\n'.join(row['url'] for row in rows), status='completed',
                 experiment_origin='imported', dataset_id=None, reuse_cached_results=False,
-                resume_count=0, last_resumed_at=None)
+                resume_count=0, last_resumed_at=None, project_id=projects.current())
             new = _insert(cursor, 'experiments', restored)
             experiment_map[old['id']] = new
             directory = Path(raw_root) / f'experiment_{new}'
@@ -329,8 +322,6 @@ def import_package(conn, package, payload, imported_at, title='', raw_root='/res
                 'prior_import': old.get('import_provenance_json'),
                 'missing_optional_files': [item for item in payload.get('missing_optional_files', [])
                                            if item.get('owner') in {f'run:{old["id"]}', f'source:{old["source_result_id"]}'}]}
-            if 'paired_measurement' in entry:
-                provenance['paired_measurement'] = entry['paired_measurement']
             restored = dict(old, source_result_id=source_map[old['source_result_id']],
                 template_id=template_map.get(old.get('template_id')), accepted_iteration_id=None,
                 published_experiment_id=None, import_provenance_json=provenance,
@@ -360,13 +351,10 @@ def import_package(conn, package, payload, imported_at, title='', raw_root='/res
         for row in payload['sources']:
             paths = {column: file_map.get((f'source:{row["id"]}', row.get(column))) for column in ARTIFACT_COLUMNS}
             cursor.execute('UPDATE experiment_results SET ' + ','.join(f'{key}=%s' for key in paths) + ' WHERE id=%s', [*paths.values(), source_map[row['id']]])
-        sources = {source['id']: source for source in payload['sources']}
-        studies = {}
         imported_ids = []
         for entry in payload['runs']:
             old, iteration_map = entry['data'], {}
             new = run_map[old['id']]
-            candidate_url = None
             scoped = {path: target for (owner, path), target in file_map.items()
                       if owner in {f'run:{old["id"]}', f'source:{old["source_result_id"]}'}}
             for row in entry['iterations']:
@@ -376,8 +364,6 @@ def import_package(conn, package, payload, imported_at, title='', raw_root='/res
                 if restored.get('output_path'):
                     relative = Path(restored['output_path']).relative_to(Path(dataset_root)).as_posix()
                     restored['output_url'] = 'http://dataset-server:8080/' + relative
-                    if row['id'] == old.get('accepted_iteration_id'):
-                        candidate_url = restored['output_url']
                     scoped[row.get('output_url')] = restored['output_url']
                 else:
                     restored['output_url'] = None
@@ -391,9 +377,6 @@ def import_package(conn, package, payload, imported_at, title='', raw_root='/res
                 _insert(cursor, 'remediation_events', dict(row, run_id=new))
             retained = iteration_map.get(old.get('accepted_iteration_id'))
             cursor.execute('UPDATE remediation_runs SET accepted_iteration_id=%s WHERE id=%s', (retained, new))
-            if 'paired_measurement' in entry:
-                restore_pair(cursor, studies, entry['paired_measurement'], sources[old['source_result_id']],
-                             new, retained, candidate_url, imported_at)
             imported_ids.append(new)
         conn.commit()
         return imported_ids

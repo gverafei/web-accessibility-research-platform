@@ -11,10 +11,12 @@ flowchart LR
   W --> DB[(MySQL · db:3306)]
   J[Worker · Python] --> DB
   J --> E[Evaluator · Node :3000]
+  W -. health check .-> E
   E --> P[Public HTTP/S pages]
   E --> D[Dataset server :8080]
   J -. explicit model calls .-> L[OpenRouter / external Ollama]
-  J -. optional ACT retrieval .-> Q[(Qdrant :6333)]
+  J -. ACT retrieval and synchronization .-> Q
+  W -. example browser .-> Q[(Qdrant :6333)]
   W --> A[Artifact directories]
   J --> A
   E --> A
@@ -25,42 +27,39 @@ flowchart LR
 
 | Service | Entry point | Responsibility |
 | --- | --- | --- |
-| `web` | `web/app/main.py` | Forms, reports, configuration, imports/exports and HTTP interfaces |
+| `web` | `web/app/main.py` | Projects, forms, reports, configuration, imports/exports and HTTP interfaces (English and Spanish) |
 | `worker` | `web/app/worker.py` → `jobs.run_worker` | Persistent evaluation, remediation, categorization and explicitly queued RAG-ACT maintenance |
 | `evaluator` | `evaluator/server.js` | Controlled browser/tool execution and raw evidence |
 | `dataset-server` | `dataset_server/server.py` | Serve stored HTML/candidates inside the network with resource policies |
-| `db` | MySQL 8 image | Jobs, results, settings, provenance and comparisons |
-| `qdrant` | Qdrant image | Optional local ACT retrieval collection |
+| `db` | `db/Dockerfile` (MySQL) | Jobs, results, settings, projects, provenance and comparisons |
+| `qdrant` | `qdrant/Dockerfile` | Local ACT retrieval collection |
 
-The worker shares the web image/code but has no HTTP listener. Serving a report does not require running the evaluation within a Flask request. The current worker is a single scheduling loop, not a distributed Celery/Redis cluster.
+The worker shares the web image and code but has no HTTP listener. Serving a report does not run an evaluation within a Flask request. There is one worker process. It runs acquisitions and remediations in separate thread slots (1 and 2 by default, up to 5 each). It is not a distributed queue. All services start with `docker compose up -d --build`; no profile is needed.
 
 ## Network and ports
 
-Compose defines the bridge network `accessibility_net`; Docker normally prefixes its actual name with the Compose project. `db`, `evaluator`, `dataset-server` and `qdrant` are service DNS names within that network, not stable assigned IPs.
+Compose defines the bridge network `accessibility_net`, with IPv6 enabled. `db`, `evaluator`, `dataset-server` and `qdrant` are service DNS names within it.
 
-The web host mapping is `80 → 5000`. MySQL's mapping is `3307 → 3306`: the host port and internal service port are deliberately different. The evaluator mapping is `3000 → 3000`. Dataset-server and Qdrant have no published host port in `docker-compose.yml`.
+Only the web service is published, on the loopback interface: `127.0.0.1:${WEB_HOST_PORT:-80} → 5000`. The others have no host port in `docker-compose.yml`.
 
 | Service | Address from the host | Address inside Docker |
 | --- | --- | --- |
 | Application | `http://localhost/` | `http://web:5000/` |
-| Evaluator health | `http://localhost:3000/health` | `http://evaluator:3000/health` |
-| Evaluator processing | `http://localhost:3000/evaluate` | `http://evaluator:3000/evaluate` |
-| MySQL | `localhost:3307` (MySQL protocol) | `db:3306` |
-| Dataset files | Not published | `http://dataset-server:8080/<storage-key>/<path>` |
+| Evaluator | Not published | `http://evaluator:3000` |
+| MySQL | Not published | `db:3306` |
+| Dataset files | Not published | `http://dataset-server:8080/` |
 | Qdrant | Not published | `http://qdrant:6333/` |
-
-Host URLs above use the supplied port mappings. MySQL is not an HTTP service; dataset and Qdrant addresses are reachable from the Docker network rather than directly from the host browser.
 
 ## Persistent storage
 
-`mysql_data` and `qdrant_data` are Docker **named volumes**. `/results`, `/data` and `/datasets` are **container mount paths** bound to repository-local directories in the supplied deployment. They are not all the same kind of storage.
+`mysql_data` and `qdrant_data` are Docker **named volumes**. `/results`, `/data` and `/datasets` are **container mount paths** bound to repository directories.
 
-Browser evidence lives under `/results/raw`; local datasets and generated candidates live under `/datasets`. MySQL records their paths and identities. Removing one without the other breaks the association; a database-only backup is incomplete.
+Browser evidence lives under `/results/raw`, remediation candidates and replay files under `/datasets`, and the remediation engine's record catalogue under `/data/harness`. MySQL records paths and identities. A database-only backup is incomplete.
 
 ## Research-control boundaries
 
-The UI freezes source/model/target controls at submission. The worker validates model output, invokes typed tools, checks measurements and selects a candidate through deterministic logic. Qdrant contributes attributed examples only when retrieval is actually activated.
+The UI freezes source, model, policy and limit choices at submission. The worker validates model output, measures each candidate in a frozen replay of the acquired page, and selects the retained candidate. Qdrant contributes attributed ACT examples when ACT grounding is on.
 
-Axe/Lighthouse acquisition does not call a cloud LLM. WAVE is an optional evaluation service. OpenRouter and Ollama are used by remediation and the selected categorization path; neither is a mandatory seventh Compose service.
+Axe, IBM Equal Access and Lighthouse measurements do not call a language model. Optional visual verification of acquired pages and remediation do. OpenRouter and Ollama are external services, not Compose services.
 
 See [jobs](jobs.md), [storage](storage.md), [evaluation](evaluation.md) and [agent runtime](agent-runtime.md) for the detailed contracts.

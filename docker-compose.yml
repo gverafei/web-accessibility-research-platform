@@ -1,8 +1,9 @@
+name: a11yresearch
+
 services:
   web:
     build:
       context: ./web
-    container_name: accessibility_web
     # Compile catalogs hidden by the source bind mount before serving requests.
     command:
       - sh
@@ -13,7 +14,7 @@ services:
         --timeout 60 main:app
     restart: unless-stopped
     ports:
-      - "80:5000"
+      - "127.0.0.1:${WEB_HOST_PORT:-80}:5000"
     env_file:
       - .env
     volumes:
@@ -32,7 +33,6 @@ services:
   worker:
     build:
       context: ./web
-    container_name: accessibility_worker
     command: ["python", "worker.py"]
     restart: unless-stopped
     env_file:
@@ -54,12 +54,9 @@ services:
     init: true
     build:
       context: ./evaluator
-    container_name: accessibility_evaluator
     restart: unless-stopped
     env_file:
       - .env
-    ports:
-      - "3000:3000"
     volumes:
       - ./results:/results
       - ./data:/data
@@ -69,7 +66,6 @@ services:
   dataset-server:
     build:
       context: ./dataset_server
-    container_name: accessibility_dataset_server
     restart: unless-stopped
     volumes:
       - ./datasets:/datasets:ro
@@ -77,26 +73,31 @@ services:
       - accessibility_net
 
   db:
-    image: mysql:8.0
-    container_name: accessibility_db
-    restart: always
+    image: a11yresearch-db
+    build:
+      context: ./db
+    restart: unless-stopped
+    # No replication or point-in-time recovery: binary logs only filled the volume (5 GB by Dec 2026).
+    command: ["--disable-log-bin"]
     env_file:
       - .env
-    ports:
-      - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     networks:
       - accessibility_net
 
   qdrant:
-    image: qdrant/qdrant:v1.15.4
-    container_name: accessibility_qdrant
+    image: a11yresearch-qdrant
+    build:
+      context: ./qdrant
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
     restart: unless-stopped
     volumes:
       - qdrant_data:/qdrant/storage
     networks:
       - accessibility_net
+
 
 volumes:
   mysql_data:
@@ -105,3 +106,5 @@ volumes:
 networks:
   accessibility_net:
     driver: bridge
+    # Some homepages answer only over IPv6.
+    enable_ipv6: true

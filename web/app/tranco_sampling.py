@@ -1,6 +1,20 @@
-"""Validated, reproducible sampling from an uploaded Tranco ranking."""
-
 from __future__ import annotations
+import csv
+import hashlib
+import io
+import re
+import zipfile
+from collections.abc import Mapping
+import requests
+TRANCO_STRATA = (
+    ("rank_1_1000", "Global top 1,000", 1, 1_000),
+    ("rank_1001_10000", "Very high popularity", 1_001, 10_000),
+    ("rank_10001_100000", "High popularity", 10_001, 100_000),
+    ("rank_100001_500000", "Medium popularity", 100_001, 500_000),
+    ("rank_500001_1000000", "Popularity tail", 500_001, 1_000_000),
+)
+"""Official identified Tranco downloads and bounded ranking parsing."""
+
 
 import csv
 import hashlib
@@ -11,35 +25,10 @@ from collections.abc import Mapping
 
 import requests
 
-
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
-TRANCO_STRATA = (
-    ("rank_1_1000", "Global top 1,000", 1, 1_000),
-    ("rank_1001_10000", "Very high popularity", 1_001, 10_000),
-    ("rank_10001_100000", "High popularity", 10_001, 100_000),
-    ("rank_100001_500000", "Medium popularity", 100_001, 500_000),
-    ("rank_500001_1000000", "Popularity tail", 500_001, 1_000_000),
-)
 LIST_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{3,100}$")
 
-
-class TrancoImportError(ValueError):
-    pass
-
-
-def form_strata(form):
-    """Freeze editable display labels without changing rank membership or IDs."""
-    definitions = []
-    for label, name, lower, upper in TRANCO_STRATA:
-        display = str(form.get(f"tranco_label_{label}", name)).strip()
-        if not display or len(display) > 120:
-            raise TrancoImportError("Use a nonempty Tranco group name of at most 120 characters.")
-        definitions.append((label, display, lower, upper))
-    return tuple(definitions)
-
-
 TRANCO_ORIGIN = "https://tranco-list.eu"
-
 
 def fetch_latest_standard_list(session=requests):
     """Pin the latest standard list ID, then download that exact archived list."""
@@ -61,7 +50,6 @@ def fetch_latest_standard_list(session=requests):
         raise TrancoImportError("The Tranco list exceeds the 100 MB download limit.")
     return list_response.content, f"tranco_{list_id}.csv", list_id
 
-
 def fetch_pinned_standard_list(list_id: str, session=requests):
     """Download an already pinned Tranco list without selecting a newer release."""
     if not LIST_ID_PATTERN.fullmatch(list_id or ""):
@@ -76,7 +64,6 @@ def fetch_pinned_standard_list(list_id: str, session=requests):
     if len(response.content) > MAX_UPLOAD_BYTES:
         raise TrancoImportError("The Tranco list exceeds the 100 MB download limit.")
     return response.content, f"tranco_{list_id}.csv"
-
 
 def _csv_bytes(upload_bytes: bytes, filename: str) -> tuple[bytes, str]:
     if not upload_bytes:
@@ -95,7 +82,6 @@ def _csv_bytes(upload_bytes: bytes, filename: str) -> tuple[bytes, str]:
     if not filename.lower().endswith(".csv"):
         raise TrancoImportError("Upload the Tranco CSV or its original ZIP archive.")
     return upload_bytes, filename
-
 
 def parse_tranco(upload_bytes: bytes, filename: str) -> tuple[list[tuple[int, str]], dict]:
     csv_data, member_name = _csv_bytes(upload_bytes, filename)
@@ -141,6 +127,38 @@ def parse_tranco(upload_bytes: bytes, filename: str) -> tuple[list[tuple[int, st
         "frame_size": len(ranking),
     }
 
+def classify_failure(message):
+    """Assign a compact, reproducible operational category to an evaluator error."""
+    value = (message or "").casefold()
+    if any(term in value for term in ("timed out", "timeout", "time out")):
+        return "timeout"
+    if any(term in value for term in ("name_not_resolved", "dns", "getaddrinfo", "no such host")):
+        return "dns_resolution"
+    if any(term in value for term in ("certificate", "ssl", "tls", "cert_")):
+        return "tls_certificate"
+    if any(term in value for term in ("403", "429", "access denied", "blocked", "captcha")):
+        return "access_restricted"
+    if any(term in value for term in ("404", "410", "not found")):
+        return "not_found"
+    if any(term in value for term in ("500", "502", "503", "504", "server error")):
+        return "remote_server_error"
+    if any(term in value for term in ("connection refused", "connection reset", "connection closed")):
+        return "connection_failure"
+    return "other_evaluation_failure"
+
+
+class TrancoImportError(ValueError):
+    pass
+
+def form_strata(form):
+    """Freeze editable display labels without changing rank membership or IDs."""
+    definitions = []
+    for label, name, lower, upper in TRANCO_STRATA:
+        display = str(form.get(f"tranco_label_{label}", name)).strip()
+        if not display or len(display) > 120:
+            raise TrancoImportError("Use a nonempty Tranco group name of at most 120 characters.")
+        definitions.append((label, display, lower, upper))
+    return tuple(definitions)
 
 def _stratum_counts(value, definitions):
     """Accept researcher-defined counts, not example-specific sample limits."""
@@ -155,7 +173,6 @@ def _stratum_counts(value, definitions):
            for count in counts.values()):
         raise TrancoImportError("Tranco sample and reserve counts must be nonnegative whole numbers.")
     return counts
-
 
 def sample_tranco(ranking, list_id: str, seed: str, sample_per_stratum: int | Mapping,
                   reserve_per_stratum: int | Mapping, *, strata_definitions=None):
@@ -214,7 +231,6 @@ def sample_tranco(ranking, list_id: str, seed: str, sample_per_stratum: int | Ma
         })
     return candidates, strata
 
-
 def plan_failed_replacements(candidates, failed_urls):
     """Select the next unused reserve in the same stratum for each failed primary."""
     failed = set(failed_urls)
@@ -237,7 +253,6 @@ def plan_failed_replacements(candidates, failed_urls):
         replacement = pool.pop(0)
         replacements.append((primary, replacement))
     return replacements
-
 
 def extend_ordered_reserves(ranking, list_id, seed, candidates, strata_labels,
                             batch_size=100, strata_definitions=None):
@@ -274,7 +289,6 @@ def extend_ordered_reserves(ranking, list_id, seed, candidates, strata_labels,
             if sum(item.get("stratum") == label for item in added) >= batch_size:
                 break
     return added
-
 
 def expand_stratified_sample(ranking, list_id, seed, candidates, strata, current_urls,
                              target_per_stratum=100, reserve_per_stratum=100):
@@ -341,7 +355,6 @@ def expand_stratified_sample(ranking, list_id, seed, candidates, strata, current
         )
     return urls, candidates, strata
 
-
 def plan_failed_retries(candidates, failed_urls):
     """Return active failed candidates that have not used their one controlled retry."""
     failed = set(failed_urls)
@@ -351,23 +364,3 @@ def plan_failed_retries(candidates, failed_urls):
         and candidate.get("url") in failed
         and int(candidate.get("retry_count") or 0) < 1
     ]
-
-
-def classify_failure(message):
-    """Assign a compact, reproducible operational category to an evaluator error."""
-    value = (message or "").casefold()
-    if any(term in value for term in ("timed out", "timeout", "time out")):
-        return "timeout"
-    if any(term in value for term in ("name_not_resolved", "dns", "getaddrinfo", "no such host")):
-        return "dns_resolution"
-    if any(term in value for term in ("certificate", "ssl", "tls", "cert_")):
-        return "tls_certificate"
-    if any(term in value for term in ("403", "429", "access denied", "blocked", "captcha")):
-        return "access_restricted"
-    if any(term in value for term in ("404", "410", "not found")):
-        return "not_found"
-    if any(term in value for term in ("500", "502", "503", "504", "server error")):
-        return "remote_server_error"
-    if any(term in value for term in ("connection refused", "connection reset", "connection closed")):
-        return "connection_failure"
-    return "other_evaluation_failure"

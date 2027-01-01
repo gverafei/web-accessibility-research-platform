@@ -38,8 +38,8 @@ class RecipeTests(unittest.TestCase):
             for execution in ('iterative','single_shot'):
                 recipe = automatic_recipe(priority, execution, settings=settings)
                 self.assertEqual((recipe['lighthouse'], recipe['axe']), (97,0))
-        self.assertEqual(COMMON_CONDITIONS['lighthouse'],94)
-        self.assertEqual(COMMON_CONDITIONS['axe'],3)
+        self.assertEqual(COMMON_CONDITIONS['lighthouse'],90)
+        self.assertEqual(COMMON_CONDITIONS['axe'],5)
 
     def test_invalid_targets_are_rejected_not_clamped(self):
         for key, values in {

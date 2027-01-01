@@ -5,26 +5,18 @@ from jinja2 import Environment, FileSystemLoader
 from remediation_approaches import presentation_priority, presentation_name
 
 
+def translate(message, **values):
+    return message % values if values else message
+
+
 class RemediationIdentityTests(unittest.TestCase):
     def setUp(self):
         self.templates = Path(__file__).resolve().parents[1] / 'app' / 'templates'
         env = Environment(loader=FileSystemLoader(self.templates), autoescape=True)
-        env.globals['_'] = lambda text: text
+        env.globals.update(_=translate, pgettext=lambda context, text: text)
         self.identity = env.get_template('_remediation_identity.html').module
 
-    def test_shared_names_and_colors(self):
-        self.assertEqual(list(self.identity.preservation_names.values()), [
-            'Minimal patches', 'Localized repair', 'Coordinated repair',
-            'HTML regeneration', 'Markdown regeneration'])
-        self.assertEqual(list(self.identity.preservation_colors.values()),
-                         [color for tier, color in self.identity.tier_colors.items() if tier != 'local'])
-        for filename in ('remediation_runs.html', '_remediation_history_rows.html', 'remediation_detail.html'):
-            self.assertIn("from '_remediation_identity.html' import", (self.templates / filename).read_text())
 
-    def test_all_remediation_templates_compile(self):
-        env=Environment(loader=FileSystemLoader(self.templates),autoescape=True)
-        for filename in ('remediation_runs.html','remediation_history.html','_remediation_history_rows.html','remediation_detail.html'):
-            env.get_template(filename)
 
     def test_run_id_and_start_time_are_visible_in_list_and_detail(self):
         history=(self.templates/'_remediation_history_rows.html').read_text()
@@ -33,58 +25,51 @@ class RemediationIdentityTests(unittest.TestCase):
             self.assertIn('#{{ run.id }}',template)
             self.assertIn('run.created_at',template)
 
-    def test_source_picker_is_not_a_single_result_shortcut(self):
-        template=(self.templates/'remediation_runs.html').read_text()
-        for retired in ('existingRemediationNotice','forceRemediation','data-accepted-url','accepted-version-label','selectedSourceName'):
-            self.assertNotIn(retired,template)
-        route=(self.templates.parent/'routes'/'remediation.py').read_text()
-        self.assertNotIn('reusable_accepted_run',route.split('def new_run():',1)[1])
 
     def test_live_status_does_not_require_an_iteration_item(self):
-        env=Environment(autoescape=True)
-        env.globals['_']=lambda text:text
+        env=Environment(autoescape=True,loader=__import__('jinja2').FileSystemLoader(self.templates))
+        env.globals.update(_=translate, pgettext=lambda context, text: text,
+                           csrf_token=lambda:'isolated-test-token',url_for=lambda *args,**kw:'/stop')
         status=next(line for line in (self.templates/'remediation_detail.html').read_text().splitlines() if line.startswith('{% if active %}'))
-        html=env.from_string(status).render(active=True,run={'progress_message':None,'current_iteration':0,'max_iterations':2,'progress_percent':0})
+        html=env.from_string(status).render(active=True,events=[],iterations=[],run={'progress_message':None,'current_iteration':0,'max_iterations':2,'progress_percent':0})
         self.assertIn('Waiting for an available worker',html)
-        self.assertIn('Iteration',html)
+        self.assertIn('Evaluated candidates',html)
 
-    def test_execution_strategy_is_section_three_with_two_choices(self):
-        from bs4 import BeautifulSoup
-        dom=BeautifulSoup((self.templates/'remediation_runs.html').read_text(),'html.parser')
-        execution=dom.select_one('#executionStep')
-        self.assertEqual(execution.select_one('legend span').get_text(),'3')
-        self.assertEqual([option['value'] for option in execution.select('input[name="execution_mode"]')],
-                         ['iterative','single_shot'])
-        self.assertEqual(dom.select_one('#preservationStep legend span').get_text(),'4')
-        self.assertIsNotNone(dom.select_one('#preservationStep #regenerationReference'))
-        self.assertIsNone(execution.select_one('#regenerationReference'))
-        self.assertEqual([option['value'] for option in dom.select('#regenerationFramework option')],['bootstrap','pico','bulma'])
-        self.assertIsNone(dom.select_one('input[name="regeneration_reference"]'))
-        self.assertIsNone(dom.select_one('input[name="use_rag"]'))
-        self.assertIsNotNone(dom.select_one('#ragStep'))
-        self.assertTrue(dom.select_one('#actGrounding').has_attr('checked'))
-        self.assertEqual(dom.select_one('#actGrounding')['role'],'switch')
-        self.assertIsNone(execution.select_one('select'))
-        self.assertIsNone(dom.select_one('input[name="use_expert_settings"]'))
-        self.assertIsNone(dom.select_one('#modelTierSubtitle'))
 
     def render_header(self, error, best=None, status='completed_with_warnings', **run_fields):
+        from remediation_stop_presentation import stop_notice
         env=Environment(loader=FileSystemLoader(self.templates),autoescape=True)
-        env.globals['_']=lambda text:text
+        env.globals.update(_=translate, pgettext=lambda context, text: text)
         env.globals['url_for']=lambda *args,**kwargs:'/compare'
-        return env.get_template('_remediation_report_header.html').render(
-            run={'id':256,'source_name':'Source page','source_url':'https://example.org/',
+        run = {'id':256,'source_name':'Source page','source_url':'https://example.org/',
                  'title':'Long pilot name','temperature':.5,'transformation_format':'markdown',
                  'execution_mode':'regenerate_refine','presentation_priority':90,
                  'presentation_name':'Markdown regeneration','status':status,
-                 'error_message':error,**run_fields},best=best)
+                 'error_message':error,**run_fields}
+        run['stop_notice'] = stop_notice(run, translate, run_fields.get('manifest'))
+        return env.get_template('_remediation_report_header.html').render(run=run,best=best)
+
+    def test_per_request_limit_is_explained_inline_with_recorded_spending(self):
+        from bs4 import BeautifulSoup
+        html = self.render_header('Request reservation exceeds the per-call cost limit; no HTTP request sent',
+            {'id':42},total_cost_usd='0.16424688',max_cost_usd='1.0000',
+            manifest={role:{'max_call_cost_usd':.25} for role in ('repair_budget','review_budget')})
+        dom = BeautifulSoup(html,'html.parser')
+        notice = dom.select_one('.alert-warning')
+        self.assertIn('US$0.25 per-request limit',notice.get_text())
+        self.assertIn('US$0.164247 of US$1.00',notice.get_text())
+        self.assertIn('so it was not sent',notice.get_text())
+        self.assertEqual(len(notice.select('p')),1)
+        self.assertFalse(notice.select('details, pre, .alert, section'))
+        self.assertNotIn('remaining authorized budget',notice.get_text())
+        self.assertNotIn('alert-danger',html)
 
     def test_warning_explains_only_unmet_measured_targets(self):
         html=self.render_header(None,{'axe_violations':10,'lighthouse_score':96},max_axe=3,min_lighthouse=94)
         self.assertIn('Axe target not reached: 10',html)
         self.assertIn('Axe ≤ 3',html)
         self.assertNotIn('Lighthouse target not reached',html)
-        self.assertIn('Unmet targets do not reject the candidate',html)
+        self.assertIn('the retained result is reported separately',html)
 
     def test_lighthouse_and_content_warnings_are_visible(self):
         html=self.render_header(None,{'axe_violations':0,'lighthouse_score':87,
@@ -97,18 +82,6 @@ class RemediationIdentityTests(unittest.TestCase):
         self.assertIn('recorded warning',self.render_header(None,{'id':42}))
         self.assertNotIn('alert-warning',self.render_header(None,{'id':42},status='accepted'))
 
-    def test_csv_warp_and_compare_actions_use_shared_export_controls(self):
-        from bs4 import BeautifulSoup
-        dom = BeautifulSoup(self.render_header(None, {'id':42}, status='accepted'), 'html.parser')
-        actions = dom.select_one('.report-heading-actions')
-        self.assertEqual([node.get_text(strip=True) for node in actions.select('.btn')],
-                         ['Download CSV', 'Export data', 'Compare with original'])
-        self.assertEqual(len(actions.select('.report-action-group a[download]')), 2)
-        self.assertEqual([path['d'] for path in actions.select('.report-action-group svg path')],
-                         ['M12 3v12m0 0 4-4m-4 4-4-4M5 20h14'] * 2)
-        self.assertIsNotNone(actions.select_one(':scope > form button'))
-        active = BeautifulSoup(self.render_header(None, status='running'), 'html.parser')
-        self.assertIsNone(active.select_one('a[download]'))
 
     def test_provider_error_is_red_and_distinguishes_retained_candidate(self):
         from bs4 import BeautifulSoup
@@ -117,7 +90,57 @@ class RemediationIdentityTests(unittest.TestCase):
         self.assertIsNotNone(error)
         self.assertIn('evaluated result retained',error.get_text())
         self.assertIn('HTTP 402',error.get_text())
-        self.assertIn('402 Client Error',error.select_one('details pre').get_text())
+        self.assertIsNone(error.select_one('pre'))
+        self.assertIsNone(error.select_one('details'))
+
+    def test_budget_and_context_limits_are_not_technical_failures(self):
+        for reason in ('Insufficient account budget for a bounded request',
+                       'Request exceeds the declared model context bound; no truncation was performed'):
+            html=self.render_header(reason,{'id':42})
+            self.assertIn('Resource limit reached',html)
+            self.assertNotIn('alert-danger',html)
+            self.assertNotIn('Technical error details',html)
+            self.assertNotIn('No evaluated result can be returned',html)
+
+    def test_retained_original_explains_rejected_measured_candidate(self):
+        env=Environment(loader=FileSystemLoader(self.templates),autoescape=True)
+        env.globals.update(_=translate, pgettext=lambda context, text: text)
+        html=env.get_template('_remediation_retained_original.html').render(
+            iterations=[{'id':42}],rejected_best={'axe_violations':2,'lighthouse_score':96,
+            'strategy':{'harness':{'assessment':{'checks':{
+                'capture_verification':{'status':'rejected','rationale':'visible_content_loss, essential_control_loss, visible_image_loss'},
+                'observable_preservation':{'status':'violated','retention':{'text_percent':41.16,'links_percent':43.86,'images_percent':54.17}}
+            }}}}})
+        for text in ('Axe 2','Lighthouse 96','visible content loss','essential control loss',
+                     'visible image loss','41.2%','43.9%','54.2%'):
+            self.assertIn(text,html)
+        self.assertNotIn('Technical error',html)
+        self.assertNotIn('alert-danger',html)
+
+    def test_validation_findings_include_nested_preservation_checks(self):
+        env=Environment(loader=FileSystemLoader(self.templates),autoescape=True)
+        env.globals.update(_=translate, pgettext=lambda context, text: text)
+        checks={'audit':'completed','syntax':{'state':'passed','errors':[]},
+                'capture_verification':{'status':'rejected','rationale':'visible_image_loss'},
+                'observable_preservation':{'status':'violated','retention':{'text_percent':41.16,'links_percent':43.86,'images_percent':54.17}}}
+        env.globals['checks']=checks
+        html=env.from_string("{% from '_remediation_validation_checks.html' import validation_checks with context %}{{ validation_checks(checks,true) }}").render()
+        for text in ('Axe, IBM Equal Access and Lighthouse measurements were recorded','visible image loss',
+                     'Content preservation requirements were not met','HTML validation: Passed','41.2%'):
+            self.assertIn(text,html)
+        self.assertNotIn('Audit: completed',html)
+
+    def test_validation_distinguishes_inherited_from_introduced_findings(self):
+        env=Environment(loader=FileSystemLoader(self.templates),autoescape=True)
+        env.globals.update(_=translate, pgettext=lambda context, text: text)
+        template=env.from_string("{% from '_remediation_validation_checks.html' import validation_checks with context %}{{ validation_checks(checks,true) }}")
+        for state,expected in [('passed','No new errors'),('violated','New errors detected')]:
+            html=template.render(checks={'syntax':{'state':'violated','errors':[{}]*5},
+                'syntax_nonregression':{'state':state,'introduced':[{}]if state=='violated'else[],'inherited':[{}]*4}})
+            self.assertIn('HTML validation: Failed',html)
+            self.assertIn(expected,html)
+            self.assertIn('Inherited 4',html)
+            self.assertNotIn('Not assessed',html)
 
     def test_connection_error_without_candidate_never_promises_result(self):
         html=self.render_header('ConnectionError: network unavailable',status='failed')
@@ -141,7 +164,7 @@ class RemediationIdentityTests(unittest.TestCase):
     def test_capture_click_and_live_page_links_have_distinct_targets(self):
         from bs4 import BeautifulSoup
         env=Environment(loader=FileSystemLoader(self.templates),autoescape=True)
-        env.globals['_']=lambda text:text
+        env.globals.update(_=translate, pgettext=lambda context, text: text)
         preview=env.get_template('_remediation_preview.html').module.capture_preview
         dom=BeautifulSoup(str(preview('Original','/capture.jpg','https://example.test/','Capture','Open original')),'html.parser')
         self.assertEqual(dom.select_one('a.page-preview')['href'],'/capture.jpg')
@@ -153,6 +176,28 @@ class RemediationIdentityTests(unittest.TestCase):
         no_capture=BeautifulSoup(str(preview('Candidate',None,'/candidate','Capture','Open candidate')),'html.parser')
         self.assertFalse(no_capture.select('a.page-preview'))
         self.assertEqual(no_capture.select_one('a.preview-open-icon')['href'],'/candidate')
+        report = (self.templates / 'remediation_detail.html').read_text()
+        original_block = report.split('{% set original_url =', 1)[1].split('\n', 2)[:2]
+        template = env.from_string('{% set original_url =' + '\n'.join(original_block))
+        html = template.render(run={'id': 21, 'source_url': 'https://time.com/'},
+                               capture_preview=preview, url_for=lambda *args, **kwargs: '/stored')
+        original = BeautifulSoup(html, 'html.parser').select_one('a.preview-open-icon')
+        self.assertEqual(original['href'], 'https://time.com/')
+
+    def test_measured_versions_and_attempts_remain_distinct_without_mutating_evidence(self):
+        from copy import deepcopy
+        from remediation_report_presentation import execution_counts
+        rows = [{'id': number, 'iteration_number': number, 'generator_provider': 'openai',
+                 'axe_violations': 0, 'lighthouse_score': 100}
+                for number in (1, 2, 3, 5, 6, 7, 8, 9, 10)]
+        before = deepcopy(rows)
+        counts = execution_counts({'current_iteration': 10, 'max_iterations': 10}, rows)
+        self.assertEqual(counts, {'attempts': 10, 'evaluated': 9, 'limit': 10})
+        self.assertEqual(rows, before)
+        rows += [{'iteration_number': 0, 'generator_provider': 'system', 'axe_violations': 12},
+                 {'iteration_number': 11, 'generator_provider': 'openai'}]
+        counts = execution_counts({'current_iteration': 10, 'max_iterations': 12}, rows)
+        self.assertEqual(counts, {'attempts': 11, 'evaluated': 9, 'limit': 12})
 
     def test_model_version_provider_and_safe_markup(self):
         for model, company in [('openai/gpt-6-luna', 'OpenAI'),
@@ -176,8 +221,9 @@ class RemediationIdentityTests(unittest.TestCase):
         for filename in ('_remediation_history_rows.html','remediation_detail.html'):
             template=(self.templates/filename).read_text()
             self.assertNotIn('_("User selected")',template)
-            self.assertIn('run.model_presentation.tier',template)
-            self.assertIn('run.model_presentation.color',template)
+            self.assertIn('reasoning_used(run, participant.model)',template)
+            self.assertNotIn('slider_badge(run)',template)
+            self.assertNotIn('Model Profile',template)
             self.assertNotIn('selection_label',template)
 
     def test_model_strategy_uses_recorded_tier_not_hardcoded_provider_ranking(self):

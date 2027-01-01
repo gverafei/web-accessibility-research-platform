@@ -103,10 +103,15 @@ def prepare_carousels(soup):
 def replay_manifest(html):
     """Record the actual replay code retained across idempotent iterations."""
     soup = BeautifulSoup(html, 'html.parser')
-    return [{'version': node.get('data-warp-frozen-carousel-runtime'),
+    result = [{'version': node.get('data-warp-frozen-carousel-runtime'),
              'runtime_sha256': hashlib.sha256(node.get_text().encode()).hexdigest(),
              'widgets': len(soup.select('[data-warp-frozen-slick]'))}
             for node in soup.select('script[data-warp-frozen-carousel-runtime]')]
+    result.extend({'version': node.get('data-warp-frozen-chat-runtime'),
+                   'runtime_sha256': hashlib.sha256(node.get_text().encode()).hexdigest(),
+                   'widgets': len(soup.select('.ochat_slideout, #ochat_modal'))}
+                  for node in soup.select('script[data-warp-frozen-chat-runtime]'))
+    return result
 
 
 def carousel_warnings(original, evaluated):

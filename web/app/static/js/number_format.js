@@ -1,6 +1,7 @@
 (() => {
     const formatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 20 });
-    const skipped = 'a,code,pre,script,style,time,input,textarea,select,option,[data-no-number-format]';
+    // Numeric query parameters in review URL fields must remain literal.
+    const skipped = 'a,code,pre,script,style,time,input,textarea,select,option,[data-no-number-format],.review-url';
     const grouped = value => {
         if (/^0\d/.test(value)) return value;
         const [integer, decimal] = value.split('.');

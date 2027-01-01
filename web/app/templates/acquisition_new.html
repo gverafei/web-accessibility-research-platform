@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}{{ _("New acquisition") }}{% endblock %}
+{% block extra_head %}{% endblock %}
+{% block content %}
+<div class="platform-page">
+  <header class="platform-heading">
+    <h1>{{ _("New acquisition") }}</h1>
+    <p>{{ _("Capture live pages with the harness evaluator, measure them with Axe, IBM Equal Access and Lighthouse and verify each frozen copy. Remediation can start later from the evaluation, or automatically when the acquisition finishes.") }}</p>
+    {% include '_project_note.html' %}
+  </header>
+  <form method="post" class="platform-card platform-form" id="acquisitionForm" data-busy-navigation data-over-limit="{{ _('Use at most %(count)s URLs per acquisition.', count=max_urls) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <fieldset class="platform-step">
+      <legend><span>1</span>{{ _("Acquisition source") }}</legend>
+      <div class="segmented" role="radiogroup" aria-label="{{ _('Acquisition source') }}">
+        <label><input type="radio" name="source_type" value="url"{% if source_type!='tranco' %} checked{% endif %}> <span>{{ _("Web URLs") }}</span></label>
+        <label><input type="radio" name="source_type" value="tranco"{% if source_type=='tranco' %} checked{% endif %}> <span>{{ _("Tranco sample") }}</span></label>
+      </div>
+      <div class="platform-field">
+        <label for="title">{{ _("Acquisition name") }}</label>
+        <input class="form-control" id="title" name="title" maxlength="160" value="{{ form_values.get('title','') }}" placeholder="{{ _('If left empty, the current date and time will be used.') }}">
+      </div>
+      <div class="platform-field" id="urlSourceFields"{% if source_type=='tranco' %} hidden{% endif %}>
+        <div class="platform-label-row"><label for="urls">{{ _("URLs to evaluate") }}</label><output id="urlCount" for="urls" aria-live="polite" data-max="{{ max_urls }}">0 / {{ max_urls }}</output></div>
+        <textarea class="form-control font-monospace" id="urls" name="urls" rows="8" required spellcheck="false" aria-describedby="urlsHelp" placeholder="https://example.org/&#10;https://example.org/contact">{{ form_values.get('urls','') }}</textarea>
+        <p class="platform-help" id="urlsHelp">{{ _("One HTTP(S) URL per line. Duplicates are removed; addresses with credentials are refused.") }} {{ _("Up to %(count)s URLs per acquisition; use a Tranco sample for larger studies.", count=max_urls) }}</p>
+      </div>
+      <div id="trancoSourceFields"{% if source_type!='tranco' %} hidden{% endif %}>
+        <p class="platform-note">{{ _("A11yResearch downloads and pins the latest standard Tranco ranking, then selects a reproducible sample from the popularity groups you choose.") }}</p>
+        <div class="platform-field">
+          <label for="tranco_seed">{{ _("Sampling seed") }}</label>
+          <input class="form-control font-monospace" id="tranco_seed" name="tranco_seed" value="{{ form_values.get('tranco_seed','warp-tranco-pilot-v1') }}" aria-describedby="seedHelp">
+          <p class="platform-help" id="seedHelp">{{ _("The seed controls which domains are selected. The same pinned list, seed, and group quantities always reproduce the same primary and reserve sites; changing the seed produces a different sample.") }}</p>
+        </div>
+        <div class="platform-field">
+          <span class="platform-field-title">{{ _("Sites to evaluate by popularity group") }}</span>
+          <div class="strata-grid">
+            {% for key, name, lower, upper in tranco_strata %}
+            <article class="stratum-card">
+              <label for="tranco_label_{{ key }}">{{ _("Group label") }}</label>
+              <input class="form-control" id="tranco_label_{{ key }}" name="tranco_label_{{ key }}" maxlength="120" value="{{ form_values.get('tranco_label_'+key, _(name)) }}" required>
+              <small>{{ _("Ranks") }} {{ '{:,}'.format(lower) }}–{{ '{:,}'.format(upper) }}</small>
+              <label for="tranco_count_{{ key }}">{{ _("Sites to evaluate") }}</label>
+              <input class="form-control" type="number" min="0" step="1" id="tranco_count_{{ key }}" name="tranco_count_{{ key }}" value="{{ form_values.get('tranco_count_'+key, 10) }}">
+            </article>{% endfor %}
+          </div>
+          <p class="platform-help">{{ _("Choose any whole-number target within each group's available domains; enter 0 to exclude a group. A11yResearch uses unused domains from the same group as reserves. If that group is exhausted, the target remains unmet; other groups are not used to fill it.") }}</p>
+        </div>
+      </div>
+    </fieldset>
+    <fieldset class="platform-step">
+      <legend><span>2</span>{{ _("Evaluation") }}</legend>
+      {% set standard = form_values.get('axe_standard') or default_axe_standard %}
+      <div class="platform-field-row">
+      <div class="platform-field">
+        <label for="axe_standard">{{ _("Accessibility standard") }}</label>
+        <select class="form-select" id="axe_standard" name="axe_standard" aria-describedby="standardHelp">
+          {% for value,label in [('wcag22aa','WCAG 2.2 AA'),('wcag22a','WCAG 2.2 A'),('wcag21aa','WCAG 2.1 AA'),('wcag21a','WCAG 2.1 A'),('wcag20aa','WCAG 2.0 AA'),('wcag20a','WCAG 2.0 A')] %}<option value="{{ value }}"{% if value==standard %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <p class="platform-help" id="standardHelp">{{ _("Axe and IBM Equal Access count only the violations of this standard (version and level). Remediation of these pages is measured with the same standard, so original and repaired pages stay comparable.") }}</p>
+      </div>
+      {% set viewport = form_values.get('viewport') or '1920x1080' %}
+      <div class="platform-field">
+        <label for="viewport">{{ _("Screen size") }}</label>
+        <select class="form-select" id="viewport" name="viewport" aria-describedby="viewportHelp">
+          {% for value,label in [('1920x1080','1920 × 1080'),('1536x864','1536 × 864'),('1366x768','1366 × 768'),('1280x720','1280 × 720'),('1440x1000','1440 × 1000')] %}<option value="{{ value }}"{% if value==viewport %} selected{% endif %}>{{ label }} · {{ _("desktop") }}{% if value=='1920x1080' %} ({{ _("default") }}){% endif %}</option>{% endfor %}
+        </select>
+        <p class="platform-help" id="viewportHelp">{{ _("The most common desktop resolutions (StatCounter); 1920 × 1080 is the most used. Remediation of these pages is measured at the same size.") }} {{ _("1440 × 1000 is the window of the published SoftwareX study.") }}</p>
+      </div>
+      </div>
+      <dl class="platform-facts">
+        <div><dt>Axe</dt><dd>{{ _("Violation instances of the chosen standard") }}</dd><dd class="platform-help">{{ _("Deque's open-source engine counts each failing element once per rule; fewer is better. Best-practice findings and items that need manual review are reported apart.") }}</dd></div>
+        <div><dt>IBM Equal Access</dt><dd>{{ _("Violations of the same WCAG version and level") }}</dd><dd class="platform-help">{{ _("IBM's open-source checker uses its WCAG rule set for the chosen standard (for example WCAG 2.2 A, AA), not IBM's own guideline. Violations are the main count; items that need review and recommendations are stored apart, and its status percentage is comparable with Lighthouse.") }}</dd></div>
+        <div><dt>Lighthouse</dt><dd>{{ _("Accessibility score from 0 to 100") }}</dd><dd class="platform-help">{{ _("Only Lighthouse's accessibility audits are run; performance and SEO are not measured.") }}</dd></div>
+        <div><dt>{{ _("Frozen copy") }}</dt><dd>{{ _("HTML, styles, images and screenshot") }}</dd><dd class="platform-help">{{ _("Saved so that remediation works on exactly the page that was measured, even if the site changes later.") }}</dd></div>
+      </dl>
+      <label class="platform-switch"><input type="checkbox" role="switch" name="verify_acquisitions" aria-describedby="verifyHelp"{% if not form_values or form_values.get('verify_acquisitions') %} checked{% endif %}> <span>{{ _("Verify each acquisition") }}</span></label>
+      {% if verifiers|length > 1 %}<div class="platform-field">
+        <label for="verification_model">{{ _("Verification model") }}</label>
+        <select class="form-select" id="verification_model" name="verification_model">
+          {% for choice in verifiers %}<option value="{{ choice.model }}"{% if form_values.get('verification_model') == choice.model %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+        </select>
+      </div>{% endif %}
+      <p class="platform-help" id="verifyHelp">{{ _("Compares the frozen copy with the live acquisition, window by window, using a vision model (about US$0.01 per page). Pages it rejects are marked as failed. Remediation reuses this verdict without paying again; if it is off, the check runs when the page is remediated.") }}</p>
+      <label class="platform-switch"><input type="checkbox" role="switch" name="keep_blocked_pages" aria-describedby="keepBlockedHelp"{% if form_values.get('keep_blocked_pages') %} checked{% endif %}> <span>{{ _("Keep the capture of blocked pages") }}</span></label>
+      <p class="platform-help" id="keepBlockedHelp">{{ _("Off by default. When a site answers with a block, an error or an empty page, its screenshot and HTML are kept as evidence. The page still counts as failed: it has no metrics and cannot be remediated. In a Tranco sample it is still replaced.") }}</p>
+      <label class="platform-switch"><input type="checkbox" role="switch" name="reuse_cached_results" aria-describedby="reuseHelp"{% if not form_values or form_values.get('reuse_cached_results') %} checked{% endif %}> <span>{{ _("Reuse an existing acquisition") }}</span></label>
+      <p class="platform-help" id="reuseHelp">{{ _("Reuse the latest evaluation with matching URL and settings when its files still exist. Otherwise the page is captured again.") }}</p>
+    </fieldset>
+    <fieldset class="platform-step">
+      <legend><span>3</span>{{ _("Remediation") }}</legend>
+      <label class="platform-switch"><input type="checkbox" role="switch" name="auto_remediate" id="autoRemediate" aria-describedby="autoRemediateHelp" aria-controls="autoRemediateFields"{% if form_values.get('auto_remediate') %} checked{% endif %}{% if not remediation_ready %} disabled{% endif %}> <span>{{ _("Remediate automatically after the acquisition") }}</span></label>
+      <p class="platform-help" id="autoRemediateHelp">{{ _("Off by default. When the acquisition and its evaluation finish, one remediation run is created for each acquired page, as the browser extension does. Runs are processed one at a time and may incur model charges.") }}{% if not remediation_ready %} {{ _("Not available until an ACT corpus and a capture verification model are configured.") }}{% endif %}</p>
+      <div id="autoRemediateFields" class="platform-field-row"{% if not form_values.get('auto_remediate') %} hidden{% endif %}>
+        <div class="platform-field">
+          <label for="selected_model">{{ _("Repair model") }}</label>
+          <select class="form-select" id="selected_model" name="selected_model">
+            {% for model in remediation_models %}<option value="{{ model.id }}"{% if (form_values.get('selected_model') or default_model) == model.id %} selected{% endif %}>{{ model.name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="platform-field">
+          <label for="strategy">{{ _("Intervention policy") }}</label>
+          <select class="form-select" id="strategy" name="strategy">
+            {% for key, name, _source, _detail, _color in remediation_policies %}<option value="{{ key }}"{% if (form_values.get('strategy') or default_policy) == key %} selected{% endif %}>{{ key }} · {{ name }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="platform-field platform-field-wide">
+          <label class="platform-switch"><input type="checkbox" role="switch" name="act_grounding"{% if form_values.get('act_grounding') %} checked{% endif %}> <span>{{ _("Use adaptive RAG-ACT") }}</span></label>
+          <p class="platform-help">{{ _("Per page: up to %(cost)s USD, %(iterations)s candidates and %(minutes)s min; targets Axe ≤ %(axe)s, IBM status ≥ %(ibm)s%% and Lighthouse ≥ %(lighthouse)s, the defaults of New remediation.", cost=remediation_limits.cost_usd, iterations=remediation_limits.iterations, minutes=remediation_limits.minutes, axe=remediation_limits.axe, ibm=remediation_limits.ibm, lighthouse=remediation_limits.lighthouse) }}</p>
+        </div>
+        <div class="platform-field">
+          <label for="min_ibm_score">{{ _("Minimum IBM status") }} (%)</label>
+          <input class="form-control" type="number" min="0" max="100" id="min_ibm_score" name="min_ibm_score" aria-describedby="ibmCriterionHelp" value="{{ form_values.get('min_ibm_score') or remediation_limits.ibm }}">
+          <p class="platform-help" id="ibmCriterionHelp">{{ _("Like Lighthouse, the IBM Equal Access status (share of checked elements without violations or items to review) must reach this minimum; IBM violations with their WCAG criterion are given to the model as repair evidence.") }}</p>
+        </div>
+      </div>
+    </fieldset>
+    <div class="platform-actions">
+      <span>{{ _("Pages that block automated access, require a live session or change during measurement are rejected with their reason.") }}</span>
+      <button type="submit" class="btn btn-primary"{% if config.READ_ONLY %} disabled{% endif %}>{{ _("Start acquisition") }}</button>
+    </div>
+  </form>
+</div>
+<script>
+(() => {
+  const sources = document.querySelectorAll('input[name="source_type"]');
+  const urlFields = document.getElementById('urlSourceFields'), tranco = document.getElementById('trancoSourceFields');
+  const syncSource = () => {
+    const isTranco = document.querySelector('input[name="source_type"]:checked').value === 'tranco';
+    urlFields.hidden = isTranco; tranco.hidden = !isTranco;
+    document.getElementById('urls').required = !isTranco;
+  };
+  sources.forEach(radio => radio.addEventListener('change', syncSource)); syncSource();
+  const area = document.getElementById('urls'), count = document.getElementById('urlCount');
+  const max = Number(count.dataset.max);
+  const update = () => {
+    const n = new Set(area.value.split(/\n/).map(line => line.trim()).filter(Boolean)).size;
+    count.value = `${n} / ${max}`;
+    count.classList.toggle('is-over', n > max);
+    area.setCustomValidity(n > max ? count.closest('form').dataset.overLimit : '');
+  };
+  area.addEventListener('input', update); update();
+  const auto = document.getElementById('autoRemediate'), fields = document.getElementById('autoRemediateFields');
+  auto.addEventListener('change', () => { fields.hidden = !auto.checked; });
+})();
+</script>
+{% endblock %}

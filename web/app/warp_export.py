@@ -5,7 +5,8 @@ import zipfile
 import hashlib
 from pathlib import Path
 
-from result_portability import ARTIFACT_COLUMNS, json_value
+from result_portability import ARTIFACT_COLUMNS, json_value, snapshot_evidence_files
+from accessibility_taxonomy.inventory import read_acquired
 
 CHUNK_BYTES = 48 * 1024  # Multiple of three: base64 chunks concatenate exactly.
 
@@ -67,7 +68,20 @@ def portable_manifest(metadata, results, artifact_root='/results/raw'):
             artifacts[column] = {'filename':path.name, 'member':name,
                                  'size':path.stat().st_size, 'sha256':digest.hexdigest()}
             files.append((path, name))
-        entries.append({'data':data,'artifacts':artifacts})
+        entry={'data':data,'artifacts':artifacts}
+        evidence = {}
+        for key, path in snapshot_evidence_files(row.get('screenshot_path'), artifact_root):
+            digest = hashlib.sha256()
+            with path.open('rb') as source:
+                while chunk := source.read(CHUNK_BYTES):
+                    digest.update(chunk)
+            name = f'artifacts/{index}/evidence/{key}{"".join(path.suffixes[-1:])}'
+            evidence[key] = {'member':name, 'size':path.stat().st_size, 'sha256':digest.hexdigest()}
+            files.append((path, name))
+        if evidence: entry['evidence'] = evidence
+        taxonomy=read_acquired(row.get('source_snapshot_path'))
+        if taxonomy: entry['taxonomy_inventory']=taxonomy
+        entries.append(entry)
     return dict(metadata, version=4, results=entries), files
 
 
@@ -91,20 +105,6 @@ class _Output:
     def drain(self):
         chunks, self.pending = self.pending, []
         return chunks
-
-
-def dataset_members(storage_key, dataset_root):
-    root = Path(dataset_root).resolve()
-    source = (root / storage_key).resolve()
-    if source.parent != root or not source.is_dir():
-        raise ValueError('The local dataset files are unavailable.')
-    files = []
-    for path in sorted(source.rglob('*')):
-        if path.is_file() and path.name != '.warp-dataset.json':
-            if source not in path.resolve().parents:
-                raise ValueError('Dataset resources must stay inside the stored dataset.')
-            files.append((path, f'dataset/{path.relative_to(source).as_posix()}'))
-    return files
 
 
 def archive_chunks(metadata, results, dataset_files=(), artifact_root='/results/raw'):

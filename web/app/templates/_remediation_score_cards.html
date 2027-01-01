@@ -1,10 +1,11 @@
-{% macro score_card(title, axe, lighthouse, aim) %}
+{% macro score_card(title, axe, lighthouse, ibm=none, ibm_score=none) %}
 <article class="research-metric remediation-score-card">
   <span>{{ title }}</span>
   <div class="remediation-score-list">
     <div><span>Axe</span><strong>{{ axe if axe is not none else '—' }}</strong></div>
+    {% if ibm is not none %}<div title="IBM Equal Access"><span>IBM</span><strong>{{ ibm }}</strong></div>{% endif %}
+    {% if ibm_score is not none %}<div title="{{ _('IBM status: elements without violations or items to review') }}"><span>{{ _('IBM status') }}</span><strong>{{ ibm_score }}%</strong></div>{% endif %}
     <div><span>Lighthouse</span><strong>{{ lighthouse if lighthouse is not none else '—' }}</strong></div>
-    <div><span>WAVE AIM</span><strong>{{ aim if aim is not none else '—' }}</strong></div>
   </div>
 </article>
 {% endmacro %}

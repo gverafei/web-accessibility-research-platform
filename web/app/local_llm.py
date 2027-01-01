@@ -131,12 +131,3 @@ def local_chat(config, messages, json_mode=False, temperature=None, output_token
     finally:
         response.close()
 
-
-def local_choice(settings):
-    config = local_configuration(settings)
-    if config is None:
-        return None
-    return {'id': 'ollama/' + config['model'], 'name': config['model'],
-            'temperature_supported': True, 'vision': config['vision'],
-            'tier': 'local', 'color': '#64748b', 'reasoning_effort': config['reasoning_effort'],
-            'provider': 'ollama'}

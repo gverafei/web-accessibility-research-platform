@@ -1,51 +1,33 @@
 # Paired comparisons
 
-Comparison studies place original observations and generated candidates into labeled groups. Their purpose is to help inspect changes while preserving the identity of each source, not to imply that unmatched group means are paired evidence.
+A comparison places stored pages into labeled groups. It helps inspect changes while keeping the identity of each source. Unmatched group means are not paired evidence.
 
 ## Create a comparison
 
-Use **Comparisons** to create a study from stored evaluation results and/or remediation runs. A remediation report also offers an action to compare a run with its original. Give the study and group labels a meaning that is clear in exports.
+Open **Comparisons** and add pages from the evaluations and accepted remediations of the current project. Give pages a group and select **Save new comparison**.
 
-**Compare with original** opens the completed comparison report directly. If
-that pair already has a comparison, the action opens it instead of creating
-duplicates or taking you to the editor.
+Each member has a name, Group 1, Group 2, a Pair ID and a Baseline mark. Pages with the same Pair ID form a pair when exactly one of them is the baseline. Use a pair for each original and its remediated version. For a stratified study, use one group field for the stratum.
 
-For a stratified comparison, create original and remediated groups for each stratum in the study. Candidate-to-source links identify the acquisition used for generation, including cases where a domain has multiple stored captures.
-
-## Measures to read together
+## Measures
 
 | Measure | Interpretation |
 | --- | --- |
-| Original/candidate group mean | Description of that group's available measurements |
-| Complete paired count | Number with the measurements required for the paired change |
-| Axe reduction | Original instances minus candidate instances |
-| Lighthouse gain | Candidate score minus original score |
-| Improvement percentage | Relative change where the original denominator is usable |
-| Improved/unchanged/worsened | Direction counts over complete pairs |
-| Cost and time | Recorded charges and processing durations, not a future price forecast |
+| Group mean | Description of that group's available measurements |
+| Axe and IBM improvement | Baseline minus candidate |
+| Lighthouse improvement | Candidate minus baseline |
 
-The report exposes group summaries and per-page changes. Interpret zero original Axe counts carefully: a relative reduction can be undefined even when an absolute difference is meaningful.
+The report shows group summaries, distributions, an original–remediated matrix by group and URL-level measurements. Check how many pages have each measurement before interpreting a mean.
+
+Automated measurements support comparison; they do not establish conformance by themselves.
 
 ## Warnings are part of the comparison
 
-A retained candidate can have valid measurements while remaining below a target. Warning status and complete-pair counts help apply a consistent inclusion rule and interpret the comparison denominator.
-
-## Example protocol
-
-Select observations independently within the study's strata using a recorded seed and the desired group sizes. Apply a model/reasoning choice, intervention policy and targets to the frozen sources, then compare each retained candidate with its own original.
-
-This setup supports within-stratum paired analysis. A study comparing intervention strategies can extend it with randomized allocation, replicated runs and a predefined analysis plan.
+A retained candidate can have valid measurements and still miss a target. Decide the inclusion rule for runs completed with warnings before comparing.
 
 ## Editing a study
 
-Group names, display names, ordering and baseline selection are editable without changing raw measurements. Adding or removing members updates the analysis cohort and its pair counts.
+Names, groups, Pair IDs, baseline and order can be edited without changing raw measurements. Drag rows to reorder them. Adding or removing pages changes the analysis.
 
-**Selected pages** starts at five rows per page and offers
-5/10/20/25/50/100/250/500. Its search filters page names, URLs and pair IDs and
-keeps the matched original/candidate pair together. Filtering and paging do not
-remove members from the analysis. Save inline edits with Enter, then use
-**Update charts** after changing groups, baseline or page order. There is no
-notes control above the report. The breadcrumb trail provides a direct return
-to Comparisons.
+The page list can be filtered by name, URL or Pair ID and shows 5–500 rows. Filtering does not remove pages from the analysis. Press Enter to save an edit, then select **Update charts**.
 
-The comparison implementation is in `routes/comparisons.py`. See [statistics](statistics.md) for rank/density summaries and [storage](../technical/storage.md) for source/run/member links.
+The comparison routes are in `web/app/routes/platform_comparisons.py`. See [statistics](statistics.md) for distribution summaries and [storage](../technical/storage.md) for record links.

@@ -22,16 +22,12 @@ def native_response(content, incoming=0, outgoing=0):
 
 
 class LocalLlmTests(unittest.TestCase):
-    def test_optional_local_choice_preserves_remote_order(self):
+    def test_legacy_local_settings_do_not_inject_an_unselected_model_into_pool(self):
         self.assertIsNone(local_configuration({}))
-        choices = model_choices(SETTINGS)
-        self.assertEqual(choices[0]['id'], 'ollama/llama3.1:8b')
-        self.assertEqual(choices[0]['tier'], 'local')
-        self.assertEqual(choices[1:], model_choices())
-        self.assertFalse(choices[0]['vision'])
-        self.assertTrue(model_choices(dict(SETTINGS, ollama_capabilities_json='["completion", "vision"]'))[0]['vision'])
+        self.assertEqual(model_choices(SETTINGS), model_choices())
+        self.assertTrue(all(not choice['id'].startswith('ollama/') for choice in model_choices(SETTINGS)))
         with self.assertRaises(ValueError):
-            model_choice('ollama/other:8b', SETTINGS)
+            model_choice('ollama/llama3.1:8b', SETTINGS)
 
     def test_configuration_validation(self):
         self.assertEqual(local_configuration(SETTINGS)['base_url'], 'http://host.docker.internal:11434/v1')
@@ -165,74 +161,3 @@ class LocalLlmTests(unittest.TestCase):
              patch('routes.experiments.requests.get', return_value=response):
             result = app.test_client().post('/configuration/test-ollama')
         self.assertEqual(result.status_code, 302)
-
-    def test_form_offers_local_model_without_openrouter(self):
-        from flask import render_template
-        from main import app
-        from remediation_recipes import COMMON_CONDITIONS
-        from remediation_control_copy import control_copy
-        with app.test_request_context('/remediation/new'):
-            html = render_template('remediation_runs.html', sources=[], llms=[],
-                model_choices=model_choices(SETTINGS), expert_models={},
-                wave_available=False, wave_credits_per_iteration=2,
-                rag={'available': False}, common_conditions=COMMON_CONDITIONS,
-                control_copy=control_copy())
-        from bs4 import BeautifulSoup
-        dom = BeautifulSoup(html, 'html.parser')
-        self.assertIn('ollama/llama3.1:8b', html)
-        self.assertEqual(dom.select_one('#modelTierRange')['max'], '8')
-        self.assertIn("choice.id==='openai/gpt-6-luna'", html)
-        self.assertIn('pr.value=0', html)
-        self.assertEqual(dom.select_one('#modelTierRange')['value'], '2')
-        self.assertEqual(dom.select_one('#selectedModel')['value'], 'openai/gpt-6-luna')
-        self.assertEqual(dom.select_one('#preservationRange')['value'], '0')
-        self.assertFalse(dom.select_one('#startRemediationButton').has_attr('disabled'))
-        self.assertFalse(dom.select('[name="use_wave"], [name="expert_use_wave"], [name="min_aim"]'))
-        self.assertNotIn('f.elements.use_wave', html)
-        self.assertIsNone(dom.select_one('[name="use_rag"]'))
-        self.assertIsNotNone(dom.select_one('#ragStep'))
-
-    def test_local_selection_is_frozen_in_run(self, act_grounding='on'):
-        import json
-        selected_model = 'ollama/' + SETTINGS['ollama_model']
-        act_fields={'act_grounding_configured':'1'}
-        if act_grounding is not None:
-            act_fields['act_grounding']=act_grounding
-        from main import app
-        cursor = MagicMock()
-        cursor.fetchone.return_value = {'id': 42, 'url': 'https://example.org/', 'normalized_url': 'https://example.org/'}
-        cursor.lastrowid = 123
-        connection = MagicMock()
-        connection.cursor.return_value = cursor
-        with patch('routes.remediation.get_connection', return_value=connection), \
-             patch('routes.remediation.get_settings', return_value=dict(SETTINGS, app_timezone='UTC', wave_api_key='configured')), \
-             patch('routes.remediation.available_llm_options', return_value=[]), \
-             patch('routes.remediation.source_snapshot', return_value='<html><body>Source</body></html>'), \
-             patch('routes.remediation.classified_page_type', return_value='homepage'):
-            response = app.test_client().post('/remediation/new', data={
-                'source_result_id': '42', 'selected_model': selected_model, 'preservation_level': '3',
-                **act_fields,
-                'use_wave': 'on', 'expert_use_wave': 'on', 'min_aim': '10'})
-        self.assertEqual(response.status_code, 302)
-        insert = next(call.args[1] for call in cursor.execute.call_args_list if call.args[0].startswith('INSERT INTO remediation_runs'))
-        self.assertEqual(insert[5], selected_model)
-        self.assertEqual(insert[7], insert[5])
-        self.assertEqual(insert[19], 'local')
-        self.assertFalse(insert[17])
-        self.assertIsNone(insert[11])
-        self.assertIs(insert[-2],act_grounding not in (None,'off'))
-        snapshot = next(call.args[1] for call in cursor.execute.call_args_list if 'SET local_llm_config_json=' in call.args[0])
-        self.assertEqual(json.loads(snapshot[0]), local_configuration(SETTINGS))
-        expert_flag=next(call.args[1] for call in cursor.execute.call_args_list if 'SET use_expert_settings=' in call.args[0])
-        self.assertEqual(expert_flag,(False,123))
-
-    def test_gemma4_local_selection_is_frozen_without_cloud_substitution(self):
-        with patch.dict(SETTINGS, {'ollama_model':'gemma4:latest',
-                                 'ollama_capabilities_json':'["completion","vision","thinking"]'}):
-            self.test_local_selection_is_frozen_in_run()
-
-    def test_act_can_be_disabled_for_controlled_comparison(self):
-        self.test_local_selection_is_frozen_in_run('off')
-
-    def test_unchecked_act_switch_disables_grounding(self):
-        self.test_local_selection_is_frozen_in_run(None)

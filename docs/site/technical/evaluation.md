@@ -1,35 +1,31 @@
 # Evaluation pipeline
 
-The evaluator is a Node/Express service that runs browser-based accessibility tools. It returns their measurements, captured evidence and execution metadata to the Python worker.
+The evaluator is a Node/Express service that runs browser-based accessibility tools. It returns measurements, captured evidence and execution metadata to the Python worker.
 
 ## Interface
 
-Main research scores and remediation thresholds use WCAG issue instances with Best Practices excluded. The evaluator retains WCAG findings, Best Practices and their combined count separately. In the raw evaluator response, `axe.violations` is the combined count and `axe.wcag_violations` is the WCAG count. The application uses the latter for charts, tables, comparisons and targets. The report switch only shows an additional Best Practices column; it never changes the main metric.
+Main scores and thresholds use Axe WCAG issue instances, without Best Practices. The evaluator keeps WCAG findings and Best Practices as separate counts. In its response, `axe.violations` is the combined count and `axe.wcag_violations` the WCAG count; the application uses the latter. IBM Equal Access checks the same document with the same WCAG version and level.
 
-CSV exports identify the main WCAG count as `axe_issue_instances`, with separate `axe_best_practice_issues` and `axe_combined_issue_instances` columns. Portable `.warp` files preserve the underlying separated fields and original raw evidence. Historical acceptance decisions remain recorded as originally made; corrected display counts do not retroactively change run status.
+The endpoints are in `evaluator/server.js`. The Compose configuration does not publish them to the host; other services reach them at `http://evaluator:3000`.
 
-The evaluator endpoints are implemented in `evaluator/server.js`. With the supplied Compose configuration:
-
-| Method | Full URL from the host | Purpose |
+| Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `http://localhost:3000/health` | Service and tool health metadata |
-| POST | `http://localhost:3000/evaluate` | Evaluate an experiment ID, nonempty URL array and explicit tool/runtime controls |
+| GET | `/health` | Service and tool metadata |
+| POST | `/evaluate` | Evaluate an experiment ID and a list of URLs |
+| POST | `/harness/capture`, `/harness/origin-snapshot`, `/harness/validate` | Capture and candidate checks used by remediation |
 
-The application itself is at `http://localhost/` (port 80), so `http://localhost/health` addresses a different service. Inside the Docker network, the worker reaches these endpoints at `http://evaluator:3000/health` and `http://evaluator:3000/evaluate`. Different host bindings or a reverse proxy change the host URLs; service DNS names continue to use internal ports.
-
-For a host-side health check:
+For a health check from the host:
 
 ```bash
-curl --fail http://localhost:3000/health
+docker compose exec evaluator wget -qO- http://127.0.0.1:3000/health
 ```
 
-The evaluator HTTP interface is intended for the local deployment. Normal acquisition submission uses the web application and its persistent queue.
+The web application at `http://localhost/` is a different service. A request body looks like this:
 
 ```json
 {
   "experiment_id": 42,
   "urls": ["https://example.org/"],
-  "include_wave": false,
   "axe_standard": "wcag22aa",
   "axe_include_best_practices": false,
   "runtime_config": {},
@@ -37,51 +33,42 @@ The evaluator HTTP interface is intended for the local deployment. Normal acquis
 }
 ```
 
-Calling this endpoint visits pages and writes artifacts. For normal research work, submit through A11yResearch so the persistent experiment record, progress and provenance are also managed.
+The request can also set the viewport and browser identity. Calling the endpoint visits pages and writes files. For research work, submit through A11yResearch so that progress and provenance are recorded.
 
 ## Execution
 
-For each requested URL, the service runs isolated Axe acquisition and Lighthouse work, plus WAVE if requested. Each tool result includes its status and error details. A batch response can finish with a mixture of successful and failed page items; the item status identifies which measurements are available.
+For each URL the service runs Axe with IBM Equal Access, and Lighthouse. When complete evidence is required, Lighthouse measures the same acquired document; otherwise it loads the page separately. A batch can mix successful and failed pages; each item states its status.
 
-The Axe acquisition path provides rendered HTML, optional response-source HTML, screenshot and page/load features. It gathers the required rule evidence and variants so display choices can be separated from the underlying capture.
-
-Axe uses captured native console functions for its execution context, keeping
-audit diagnostics independent of page logging hooks. Load metadata records the
-context version and the digest of the original axe-core source.
-
-For local HTML, shared navigation controls keep the supplied document in place
-and record attempted replacements. Axe retains the actual initial HTTP response;
-Lighthouse checks `mainDocumentUrl` while allowing History API changes to the
-displayed address. Interrupted rendering retains its measurement error.
-
-Lighthouse uses its own controlled process/browser path. Its accessibility score is validated before use. WAVE is an independent remote API path for public URLs and has its own delay/usage metadata.
+The acquisition keeps rendered HTML, response HTML when available, a screenshot and page features. Remediation candidates are measured on a frozen replay of the acquired page, and `dataset-server` serves them inside the Docker network.
 
 ## Quality checks
 
-`evaluator/acquisition_quality.js` validates the requested quality policy and checks the acquisition evidence. The worker stores unsuccessful items with failed status and error details, separately from valid observations. Candidate ranking in remediation uses both Axe and Lighthouse measurements.
-
-Challenge responses, unusable captures and incomplete tool responses appear as acquisition problems, with the original error available for diagnosis.
+`evaluator/acquisition_quality.js` validates the quality policy and the acquisition evidence. Unsuccessful items are stored as failed with their error, apart from valid observations. Challenge responses and unusable captures appear as acquisition problems. Blocked pages can be kept as failed results with their evidence.
 
 ## Response contents
 
-A successful page item can include its URL/status, execution time, screenshot path/mode, acquisition metadata, rendered/response snapshot paths, page features, Axe summaries/raw path, Lighthouse score/raw path and optional WAVE result/status/charges.
+A successful item can include URL and status, execution time, screenshot path and mode, acquisition metadata, snapshot paths, page features, Axe and IBM summaries, Lighthouse score and raw report paths.
 
-Environment metadata records actual Node, browser, Axe and Lighthouse versions plus relevant policy/image context. Dependency files describe requested versions; stored environment metadata describes the execution that actually produced the observation.
+Environment metadata records the Node, browser, Axe and Lighthouse versions and related policy context. It describes the execution that produced the observation.
 
 ## Artifacts
 
-The service writes raw reports and captured sources under the experiment's artifact directory. Artifact paths are internal references. Web download handlers enforce the applicable result/experiment association and allowed roots before serving them.
+Raw reports and captured sources are written under the experiment's artifact directory. Web download handlers check the result and allowed roots before serving them.
 
 ## Resource isolation
 
-Browser/tool execution uses helper processes to contain timeout and crash effects. Network restrictions and credential isolation are configured at deployment level; see [Security](security.md).
+Tool execution uses helper processes to contain timeouts and crashes. Network restrictions and credential isolation are set at deployment; see [Security](security.md).
 
 ## Tests
 
-The evaluator package includes policy, score and process tests:
+The runtime image does not include npm. Build a test image and run Node's test runner:
 
 ```bash
-docker compose exec evaluator npm test
+docker build -t a11yresearch-evaluator:test evaluator
+docker run --rm --init --network none --tmpfs /results --tmpfs /data \
+  -e NODE_PATH=/evaluator/node_modules -v "$PWD:/workspace:ro" \
+  -w /workspace/evaluator a11yresearch-evaluator:test \
+  sh -c 'node --test tests/*.test.js'
 ```
 
-The tests cover tool responses, acquisition policies and process handling with controlled inputs. A live-page pilot can additionally check rendering and connectivity for the sites in a planned collection.
+The tests use controlled inputs. A small live pilot can also check rendering and connectivity for the sites in a planned collection.

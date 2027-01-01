@@ -2,11 +2,9 @@
 
 
 def rag_activation(use_rag, iteration, axe_evidence, lighthouse_evidence):
-    """Activate retrieval only after an evaluator exposed a concrete failure."""
+    """Use measured defects, including the acquired source before iteration one."""
     if not use_rag:
         return False, "disabled"
-    if iteration <= 1:
-        return False, "awaiting_first_measurement"
     if axe_evidence or lighthouse_evidence:
         return True, "measured_failure"
     return False, "no_measured_failure"

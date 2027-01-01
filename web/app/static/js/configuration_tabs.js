@@ -3,7 +3,9 @@
   function init(env) {
     const document = env.document;
     const general = document.getElementById('configurationGeneralTab');
-    const models = document.getElementById('configurationModelsTab');
+    const modelTab = document.getElementById('configurationModelsTab');
+    const editor = document.getElementById('modelCatalogEditor');
+    const models = editor?.dataset?.kind === 'decisions' ? document.getElementById('configurationDecisionsTab') : modelTab;
     if (!general || !models) return;
     const legacy = ['#configurationGeneral', '#configurationModels', '#modelCatalogEditor'];
     const initialLegacy = legacy.includes(env.location.hash);

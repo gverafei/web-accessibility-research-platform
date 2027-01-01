@@ -108,6 +108,16 @@ def enqueue(mode, confirmed=False):
         return job
 
 
+def freeze_for_remediation(metadata):
+    """Register the synchronized collection as the frozen ACT corpus that remediation selects."""
+    import sync_act_rag
+    from flask import current_app
+    from harness.retrieval import snapshot_collection
+    from harness.store import Store
+    snapshot_collection(Store(current_app.config.get('HARNESS_ROOT')), metadata['collection'],
+                        sync_act_rag.QDRANT_URL, metadata)
+
+
 def process_pending():
     try:
         with maintenance_lock():
@@ -127,6 +137,7 @@ def process_pending():
             try:
                 from sync_act_rag import main
                 metadata = main(initialize_only=job['mode']=='initialize',progress=progress)
+                freeze_for_remediation(metadata)
                 job.update(status='completed',phase='completed',percent=100,completed_at=metadata['synchronized_at'])
                 LOG.info('RAG-ACT synchronization completed: %s', metadata)
             except Exception:

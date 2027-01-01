@@ -2,15 +2,28 @@
 {% block extra_head %}{% include '_history_view_head.html' %}{% endblock %}
 {% block title %}{{ _("Remediation runs") }}{% endblock %}
 {% block content %}
-<header class="app-page-heading"><h1>{{ _("Remediation runs") }}</h1><p>{{ _("Monitor active ATPGE loops and reopen completed remediation evidence.") }}</p></header>
+<header class="app-page-heading"><h1>{{ _("Remediation runs") }}</h1><p>{{ _("Inspect controlled executions and their retained evidence.") }}</p></header>
 {% if summary.historical_import_cost %}<p class="text-muted small">{{ _('Imported costs are historical and excluded from the local cost total.') }} ${{ '%.4f'|format(summary.historical_import_cost) }}</p>{% endif %}
 <p id="remediationLiveStatus" class="text-muted small" role="status" hidden>{{ _("Progress updates are temporarily unavailable. Retrying…") }}</p>
-<div class="metric-grid experiment-summary-grid remediation-summary-stats mb-4"><article class="research-metric"><span>{{ _("Runs") }}</span><strong>{{ summary.total }}</strong><small>{{ summary.completed }} {{ _("completed") }} · {{ summary.active }} {{ _("active") }}</small></article><article class="research-metric"><span>{{ _("Available results") }}</span><strong>{{ summary.accepted }}</strong><small>{{ ((summary.accepted * 100 / summary.completed)|round(1)) if summary.completed else 0 }}% {{ _("of completed runs") }}</small></article><article class="research-metric"><span>{{ _("Global Axe improvement") }}</span><strong>{{ (summary.axe_improvement_percent|round(1)) if summary.axe_improvement_percent is not none else '—' }}{% if summary.axe_improvement_percent is not none %}%{% endif %}</strong><small>{{ summary.axe_original_total|round|int }} → {{ summary.axe_remediated_total|round|int }} {{ _("issues") }} · {{ summary.axe_removed_total|round|int }} {{ _("removed") }}</small></article><article class="research-metric"><span>{{ _("Global Lighthouse improvement") }}</span><strong>{{ (summary.lighthouse_headroom_percent|round(1)) if summary.lighthouse_headroom_percent is not none else '—' }}{% if summary.lighthouse_headroom_percent is not none %}%{% endif %}</strong><small>{{ _("available score gap recovered across all evaluated terminal runs") }} · {{ '%+.1f'|format(summary.average_lighthouse_gain) if summary.average_lighthouse_gain is not none else '—' }} {{ _("points average") }}</small></article><article class="research-metric"><span>{{ _("Preservation outcomes") }}</span><strong>{{ (summary.average_retention|round(1)) if summary.average_retention is not none else '—' }}{% if summary.average_retention is not none %}%{% endif %}</strong><small>{{ _("text retained") }} · DOM {{ (summary.average_dom|round(1)) if summary.average_dom is not none else '—' }}{% if summary.average_dom is not none %}%{% endif %}</small></article><article class="research-metric"><span>{{ _("Cost and optional WAVE") }}</span><strong>${{ '%.4f'|format(summary.cost) }}</strong><small>{% if summary.average_aim_gain is not none %}WAVE AIM {{ '%+.1f'|format(summary.average_aim_gain) }} {{ _("average") }}{% else %}{{ _("No paired WAVE measurements") }}{% endif %}</small></article></div>
-<section class="card shadow-sm"><div class="card-body"><div class="list-filter-bar">
+{% from "_summary_metric.html" import metric, duration, ranking_metric %}
+<div class="metric-grid summary-metrics remediation-summary-stats mb-4"><article class="research-metric">
+    <span>{{ _("Runs") }}</span>
+    <strong>{{ summary.total }}</strong>
+    <small>{{ summary.completed }} {{ _("completed") }} · {{ summary.active }} {{ _("active") }}</small>
+</article>
+{{ metric(_("Average Axe"), ('%.1f'|format(summary.average_axe)) if summary.average_axe is defined and summary.average_axe is not none else '—') }}
+{% if summary.ibm_runs %}{{ metric(_("Average IBM"), '%.1f'|format(summary.average_ibm)) }}{% endif %}
+{{ metric(_("Average Lighthouse"), ('%.1f'|format(summary.average_lighthouse)) if summary.average_lighthouse is defined and summary.average_lighthouse is not none else '—') }}
+<article class="research-metric">
+    <span>{{ _("Total cost") }}</span>
+    <strong>${{ '%.4f'|format(summary.cost) }}</strong>
+    <small></small>
+</article></div>
+<section class="card shadow-sm console-listing"><div class="card-body"><div class="list-filter-bar">{% set history_input="remediationListFilter" %}{% include "_history_filters.html" %}
 {% include '_history_export_selection.html' %}
 {% set history_target="remediationHistoryView" %}{% include "_history_view_toggle.html" %}
-<label class="visually-hidden" for="remediationListFilter">{{ _("Filter remediation runs") }}</label><div class="list-filter-control"><input class="form-control form-control-sm" id="remediationListFilter" type="search" placeholder="{{ _('Filter remediation runs') }}" autocomplete="off"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg></div><small id="remediationFilterCount"></small></div><div id="remediationHistoryView" class="table-responsive history-list-view" data-history-view="table"><table class="table table-hover align-middle remediation-history-table"><thead><tr><th>{{ _("Page") }}</th><th>{{ _("Progress") }}</th><th>{{ _("Remediated result") }}</th><th>{{ _("Models") }}</th><th>{{ _("Cost and time") }}</th></tr></thead>
+{% set history_table=".remediation-history-table" %}{% set history_input="remediationListFilter" %}{% include "_history_pagination.html" %}</div><div id="remediationHistoryView" class="table-responsive history-list-view" data-history-view="table"><table class="table table-hover align-middle remediation-history-table"><thead><tr><th>{{ _("Page") }}</th><th>{{ _("Progress") }}</th><th>{{ _("Remediated result") }}</th><th>{{ _("Models") }}</th><th>{{ _("Cost and time") }}</th></tr></thead>
 {% include '_remediation_history_rows.html' %}
-</table></div></div></section>
+<tbody data-history-empty hidden><tr><td colspan="5">{{ _('No records match your search.') }}</td></tr></tbody></table></div></div></section>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/remediation_history.js') }}" defer></script><script src="{{ url_for('static', filename='js/history_selection.js') }}" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static',filename='js/metric_details.js') }}" defer></script><script src="{{ url_for('static',filename='js/record_lists.js',v='20261022-run-iteration-search') }}" defer></script><script src="{{ url_for('static', filename='js/remediation_history.js') }}" defer></script><script src="{{ url_for('static', filename='js/history_selection.js', v='20261216-bulk') }}" defer></script>{% endblock %}

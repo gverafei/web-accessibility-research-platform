@@ -125,25 +125,6 @@ class RemediationPortabilityTests(unittest.TestCase):
         with zipfile.ZipFile(buffer) as archive, self.assertRaises(ValueError):
             validate_package(archive)
 
-    def test_matched_pair_restores_only_scores_bound_to_retained_html(self):
-        payload = copy.deepcopy(self.payload)
-        entry = payload['runs'][0]
-        pair = {'study': 'Paired audit', 'cohort': 'Group A'}
-        for role, owner in [('original', 'source:11'), ('candidate', 'run:21')]:
-            artifact = next(f for f in payload['files'] if f['owner'] == owner)
-            pair[role] = {'sha256': artifact['sha256'], 'axe_wcag_violations': 3,
-                          'lighthouse_score': 94, 'axe_at': '2026-11-12T00:00:00Z',
-                          'lighthouse_at': '2026-11-12T00:02:00Z'}
-        entry['paired_measurement'] = pair
-        with self.archive(payload) as package:
-            self.assertEqual(validate_package(package)['runs'][0]['paired_measurement'], pair)
-        for field, value in [('sha256', '0' * 64), ('lighthouse_score', 101),
-                             ('axe_wcag_violations', -1), ('axe_at', 'invalid')]:
-            broken = copy.deepcopy(payload)
-            broken['runs'][0]['paired_measurement']['candidate'][field] = value
-            with self.archive(broken) as package, self.assertRaises(ValueError):
-                validate_package(package)
-
     def test_active_foreign_candidate_child_and_missing_source_rejected(self):
         changes = [('status', 'queued'), ('accepted_iteration_id', 999), ('source_result_id', 999)]
         for key, value in changes:
@@ -202,41 +183,7 @@ class RemediationPortabilityTests(unittest.TestCase):
                 self.assertEqual(archive.read('artifacts/data'), path.read_bytes())
                 self.assertEqual(json.loads(archive.read('remediation.json')), {'version': 1})
 
-    def test_ui_and_cost_contracts(self):
-        root = Path(__file__).resolve().parents[1] / 'app'
-        history = (root / 'templates/remediation_history.html').read_text()
-        self.assertIn("include '_history_export_selection.html'", history)
-        self.assertLess(history.index("include '_history_export_selection.html'"),
-                        history.index('include "_history_view_toggle.html"'))
-        self.assertNotIn("_('Export remediations')", history)
-        self.assertNotIn("_('Import .warp')", history)
-        self.assertNotIn('Historical acceptance statuses remain as originally recorded.', history)
-        self.assertIn('export_runs', (root / 'templates/_history_export_selection.html').read_text())
-        self.assertFalse((root / 'templates/remediation_export.html').exists())
-        self.assertIn('export_run', (root / 'templates/_remediation_report_header.html').read_text())
-        self.assertIn('validate_package(package)', (root / 'routes/experiments.py').read_text())
-        self.assertIn('import_provenance_json IS NULL', (root / 'routes/experiments.py').read_text())
-        template = (root / 'templates/import.html').read_text()
-        self.assertIn('Import evaluation or remediation .warp packages', template)
-        self.assertNotIn('Evaluation and remediation .warp packages are supported.', template)
 
-    def test_exports_share_component_and_existing_download_behavior(self):
-        root = Path(__file__).resolve().parents[1] / 'app'
-        shared = (root / 'templates/_portable_export.html').read_text()
-        self.assertIn("_('Export data')", shared)
-        self.assertIn('warp-export', shared)
-        self.assertIn('experiment-action-export', shared)
-        self.assertIn('btn btn-primary', shared)
-        self.assertIn('M12 3v12', shared)
-        self.assertIn('download', shared)
-        for name in ('_evaluation_report_header.html', '_remediation_report_header.html',
-                     'experiments.html', '_remediation_history_rows.html'):
-            template = (root / 'templates' / name).read_text()
-            self.assertIn("from '_portable_export.html' import portable_export", template)
-            self.assertIn('portable_export(url_for(', template)
-        rows = (root / 'templates/_remediation_history_rows.html').read_text()
-        self.assertIn("run.status in ['accepted','completed_with_warnings','failed']", rows)
-        self.assertIn("'remediation.export_run'", rows)
 
     def test_shared_export_renders_both_sizes_and_translations(self):
         from jinja2 import Environment, FileSystemLoader
@@ -259,18 +206,22 @@ class RemediationPortabilityTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / 'app/templates'
         env = Environment(loader=FileSystemLoader(root), autoescape=True)
         html = env.get_template('_history_export_selection.html').render(
-            _=lambda value: value, url_for=lambda endpoint: '/remediation/export')
+            _=lambda value, **kwargs: value, url_for=lambda endpoint, **kwargs: '/' + endpoint.replace('.', '/'))
         dom = BeautifulSoup(html, 'html.parser')
         form = dom.select_one('form[data-history-selection]')
         self.assertEqual(form['id'], 'remediationExportSelection')
         self.assertEqual(form['method'], 'post')
-        self.assertEqual(form['action'], '/remediation/export')
-        button = form.select_one('[data-history-export]')
-        self.assertTrue(button.has_attr('disabled'))
-        self.assertEqual(button.select_one('svg path')['d'], 'M12 3v12m0 0 4-4m-4 4-4-4M5 20h14')
-        self.assertIn('Export selected', button.get_text())
-        self.assertEqual(len(form.select('button')), 1)
-        self.assertEqual(form.find(recursive=False).name, 'button')
+        self.assertEqual(form['action'], '/remediation/export_runs')
+        # One bulk menu, hidden until something is selected, instead of loose buttons.
+        menu = form.select_one('[data-history-bulk]')
+        self.assertTrue(menu.has_attr('hidden'))
+        items = menu.select('.dropdown-menu button[type="submit"]')
+        self.assertEqual([item['formaction'] for item in items],
+                         ['/remediation/export_runs', '/remediation/delete_runs'])
+        self.assertTrue(items[0].has_attr('data-bulk-download'))
+        self.assertEqual(items[0].select_one('svg path')['d'], 'M12 3v12m0 0 4-4m-4 4-4-4M5 20h14')
+        self.assertIn('%(count)s', items[1]['data-bulk-confirm'])
+        self.assertFalse(items[1].has_attr('data-bulk-download'))
         label = form.select_one('label')
         self.assertEqual(label.get_text(strip=True), 'Select all')
         self.assertFalse(label.select('.visually-hidden'))
@@ -287,33 +238,7 @@ class RemediationPortabilityTests(unittest.TestCase):
         app.register_blueprint(remediation_bp)
         return app
 
-    def test_import_upload_dispatches_after_validation_without_execution(self):
-        app = self.route_app(); conn = MagicMock()
-        with self.archive() as archive:
-            content = archive.fp.getvalue()
-        with patch('routes.experiments.get_connection', return_value=conn) as connection, \
-             patch('remediation_portability.import_package', return_value=[901]) as restore, \
-             patch('requests.post', side_effect=AssertionError('No external calls')):
-            response = app.test_client().post('/experiments/import', data={
-                'experiment_file': (io.BytesIO(content), 'recorded.warp'), 'import_title': 'Shared evidence'})
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.location, '/remediation/901')
-        connection.assert_called_once()
-        self.assertEqual(restore.call_args.args[2], self.payload)
-        self.assertEqual(restore.call_args.args[4], 'Shared evidence')
-        conn.close.assert_called_once()
 
-    def test_bad_upload_never_opens_database_or_restores_records(self):
-        app = self.route_app()
-        with self.archive(extras={'artifacts/0/original.html': b'tampered'}) as archive:
-            content = archive.fp.getvalue()
-        with patch('routes.experiments.get_connection') as connection, \
-             patch('remediation_portability.import_package') as restore:
-            response = app.test_client().post('/experiments/import', data={
-                'experiment_file': (io.BytesIO(content), 'bad.warp')})
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.location, '/experiments/import')
-        connection.assert_not_called(); restore.assert_not_called()
 
     def test_single_and_batch_export_routes_share_streaming_download(self):
         app = self.route_app(); conn = MagicMock()

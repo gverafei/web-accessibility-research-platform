@@ -1,0 +1,7 @@
+{# The IBM criterion of a run: its status minimum, or the violations maximum of earlier runs. #}
+{% macro ibm_target(run) -%}
+{% if run.min_ibm_score is defined and run.min_ibm_score is not none %}{{ _('IBM status') }} ≥ {{ run.min_ibm_score }}%{% elif run.max_ibm is defined and run.max_ibm is not none %}IBM ≤ {{ run.max_ibm }}{% endif %}
+{%- endmacro %}
+{% macro has_ibm_target(run) -%}
+{{ 'yes' if (run.min_ibm_score is defined and run.min_ibm_score is not none) or (run.max_ibm is defined and run.max_ibm is not none) else '' }}
+{%- endmacro %}

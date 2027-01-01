@@ -1,9 +1,9 @@
 /* Eligibility is deterministic and independent of Axe/Lighthouse outcomes. */
 function validateQualityPolicy(value = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid acquisition quality policy');
-  const allowed = new Set(['version', 'require_complete_evidence', 'exclude_explicit_content', 'excluded_hosts']);
+  const allowed = new Set(['version', 'require_complete_evidence', 'exclude_explicit_content', 'excluded_hosts', 'keep_blocked_pages']);
   if (Object.keys(value).some(key => !allowed.has(key))) throw new Error('Unknown acquisition quality policy field');
-  for (const key of ['require_complete_evidence', 'exclude_explicit_content']) {
+  for (const key of ['require_complete_evidence', 'exclude_explicit_content', 'keep_blocked_pages']) {
     if (value[key] !== undefined && typeof value[key] !== 'boolean') throw new Error(`Invalid ${key}`);
   }
   if (value.excluded_hosts !== undefined && (!Array.isArray(value.excluded_hosts) ||
@@ -14,7 +14,11 @@ function validateQualityPolicy(value = {}) {
 }
 
 function pageRejection({url, title = '', body = '', httpStatus = 200}, policy = {}) {
-  if (httpStatus >= 400) return `Acquisition excluded: main-document HTTP ${httpStatus}.`;
+  if (httpStatus >= 400) {
+    // The title tells a firewall that refuses automated visits with a 500 from a site that is down.
+    const shown = title.replace(/\s+/g, ' ').trim().slice(0, 120);
+    return `Acquisition excluded: main-document HTTP ${httpStatus}${shown ? ` "${shown}"` : ''}.`;
+  }
   const heading = title.trim();
   if (/^(?:access (?:to this page has been )?denied|403\b|404\b|HTTP Status [45]\d\d\b|service unavailable|bot verification|challenge validation|security verification|checking your browser|verify you are human)/i.test(heading) ||
       /(?:confirm that you are (?:a )?human|verifying that you are not a robot|there was an error processing your request)/i.test(body) && body.length < 1200) {

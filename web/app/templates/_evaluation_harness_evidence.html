@@ -1,0 +1,44 @@
+{# Harness evidence inside each URL panel of the evaluation report. #}
+{% from '_remediation_preview.html' import capture_preview with context %}
+{% macro disclosure_hint() %}<span class="disclosure-hint"><span class="when-closed">{{ _('Show') }}</span><span class="when-open">{{ _('Hide') }}</span></span>{% endmacro %}
+<div class="harness-url-evidence">
+  {{ capture_preview(_('Acquired'),url_for('experiments.experiment_screenshot',experiment_id=experiment.id,result_id=item.id) if item.screenshot_path else none,url_for('experiments.source_page',experiment_id=experiment.id,result_id=item.id) if item.source_snapshot_path else none,_('Saved capture'),_('Open saved page')) }}
+  <div class="capture-visual-report">
+    <h3>{{ _('Visual verification') }}</h3>
+    {% set visual=item.report.visual if item.report is defined else none %}
+    {% if visual %}<strong class="visual-verdict visual-{{ visual.status }}">{{ _({'admitted':'Accepted','rejected':'Not accepted','review_required':'Review required'}.get(visual.status,'Not recorded')) }}</strong>{% if visual.rationale %}<p>{{ visual.rationale }}</p>{% endif %}
+    <p class="text-muted small">{% if visual.source == 'acquisition' %}{{ _('Checked during acquisition: the frozen copy was compared with the live acquisition, window by window. Remediation reuses this verdict.') }}{% elif visual.source == 'remediation' %}{{ _('Checked by New remediation before repair: the frozen copy was compared with the live acquisition, window by window.') }}{% else %}{{ _('Checked by acquisition verification.') }}{% endif %}{% if visual.windows %} {{ _('Windows accepted: {accepted} of {total}.').format(accepted=visual.admitted_windows, total=visual.windows) }}{% endif %}{% if visual.attempts > 1 %} {{ _('Final verdict after {count} checks (the capture was recovered and checked again).').format(count=visual.attempts) }}{% endif %}{% if item.verification_usage %} {{ _('Cost: US${cost} ({tokens} tokens).').format(cost='%.4f'|format(item.verification_usage.cost_usd), tokens='{:,}'.format(item.verification_usage.tokens)) }}{% endif %}</p>
+    {% elif item.get('acquisition_verification') == 'rejected' %}<strong class="visual-verdict visual-rejected">{{ _('Not accepted') }}</strong><p>{{ item.error_message }}</p>
+    {% else %}<p>{{ _('No verification verdict is recorded for this page yet. It is produced during acquisition when verification is on, or when New remediation starts its repair.') }}</p>{% endif %}
+    {% if item.remediation_runs %}<p class="small mb-0">{{ _('Remediation runs') }}: {% for run in item.remediation_runs %}<a href="{{ url_for('remediation.run_detail', run_id=run.id) }}">#{{ run.id }}</a> <span class="text-muted">({{ _(run.status|replace('_',' ')|capitalize) }})</span>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  </div>
+  {% if item.report is defined %}
+  <details class="capture-findings"><summary>{{ _('Axe findings') }} · {{ item.report.axe_findings|length }} {{ _('rules') }} {{ disclosure_hint() }}</summary>
+    <ul>{% for finding in item.report.axe_findings %}<li><strong>{{ finding.rule }}</strong> · {{ finding.description }}<p>{{ _('Instances') }}: {{ finding.instances }}{% if finding.impact %} · {{ _('Impact') }}: {{ _(finding.impact) }}{% endif %}{% if finding.criteria %} · WCAG {{ finding.criteria|join(', ') }}{% endif %}</p></li>{% else %}<li>{{ _('No recorded findings are available for this section.') }}</li>{% endfor %}</ul>
+  </details>
+  {% set ibm = item.report.ibm_findings if item.report.ibm_findings is defined else {} %}
+  {% if ibm %}<details class="capture-findings ibm-findings"><summary>{{ _('IBM Equal Access findings') }} · {{ ibm.violations|length }} {{ _('rules') }} {{ disclosure_hint() }}</summary>
+    {% for key, title in [('violations', _('Violations')), ('needs_review', _('Needs review')), ('recommendations', _('Recommendations'))] %}{% if ibm[key] or key == 'violations' %}
+    <h4 class="ibm-findings-title">{{ title }} · {{ ibm[key]|sum(attribute='instances') }}</h4>
+    <ul>{% for finding in ibm[key] %}<li><strong>{{ finding.rule }}</strong> · {{ finding.description }}<p>{{ _('Instances') }}: {{ finding.instances }}{% if finding.criteria %} · WCAG {{ finding.criteria|join(', ') }}{% endif %}</p></li>{% else %}<li>{{ _('No recorded findings are available for this section.') }}</li>{% endfor %}</ul>
+    {% endif %}{% endfor %}
+  </details>{% endif %}
+  <details class="capture-findings"><summary>{{ _('Lighthouse findings') }} · {{ item.report.lighthouse_findings|length }} {{ disclosure_hint() }}</summary>
+    <ul>{% for finding in item.report.lighthouse_findings %}<li><strong>{{ finding.title }}</strong></li>{% else %}<li>{{ _('No recorded findings are available for this section.') }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% set env = item.environment if item.environment is defined else none %}
+  <details class="capture-findings url-methods"><summary>{{ _('Acquisition method') }} {{ disclosure_hint() }}</summary>
+    <dl class="capture-inventory">
+      <div><dt>{{ _('Acquired') }}</dt><dd>{{ item.evaluated_at or item.created_at or '—' }}{% if item.get('provenance') and item.provenance != 'fresh' %} · {{ _(item.provenance) }}{% endif %}</dd></div>
+      <div><dt>{{ _('Standard') }}</dt><dd>{{ ((env.axe_standard if env else none) or experiment.axe_standard or 'wcag22aa')|upper }} · {{ _('Issue instances (nodes per failed rule)') }}</dd></div>
+      <div><dt>{{ _('Screen size') }}</dt><dd>{{ (experiment.get('viewport') or '1920x1080')|replace('x',' × ') }}</dd></div>
+      <div><dt>{{ _('Acquisition time') }}</dt><dd>{{ '%.2f'|format(item.execution_seconds or 0) }} s{% if item.get('dom_stable') is not none %} · {{ _('DOM stabilized') }}: {{ _('yes') if item.dom_stable else _('no') }}{% endif %}</dd></div>
+      {% if env %}
+      <div><dt>{{ _('Page stabilization') }}</dt><dd>{{ _('DOM stable for %(window)s ms + %(delay)s ms settle', window=env.dom_stability_window_ms or 1500, delay=env.page_settle_delay_ms or 2000) }} · {{ _('Lazy-load scroll') }}: {{ _('Enabled') if env.lazy_load_scroll else _('Disabled') }}</dd></div>
+      <div><dt>{{ _('Tools') }}</dt><dd>Chromium {{ env.chromium_version or '—' }} · Axe {{ env.axe_version or '—' }} · Lighthouse {{ env.lighthouse_version or '—' }} · Node.js {{ env.node_version or '—' }} · {{ env.python_version or '—' }}</dd></div>
+      <div><dt>{{ _('Images') }}</dt><dd>{{ _('Web') }} {{ env.docker_web_image or '—' }} · {{ _('Evaluator') }} {{ env.docker_evaluator_image or '—' }}</dd></div>
+      {% endif %}
+    </dl>
+  </details>
+</div>

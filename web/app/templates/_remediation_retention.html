@@ -1,6 +1,7 @@
 {% if best and best.retention_summary and best.retention_summary.measures %}
-<section class="content-retention-summary" aria-labelledby="contentRetentionTitle">
-  <h2 id="contentRetentionTitle">{{ _('Content retention') }}</h2>
+{% from '_section_heading.html' import section_heading %}
+<section class="card shadow-sm mb-4 retention-report" aria-labelledby="contentRetentionTitle"><div class="card-body">
+  {{ section_heading(3, _('Content retention'), heading_id='contentRetentionTitle') }}
   <div class="table-responsive w-100">
     <table class="table table-sm mb-0 retention-detail-table">
       <thead><tr><th scope="col">{{ _('Content') }}</th><th scope="col">{{ _('Source') }}</th><th scope="col">{{ _('Candidate') }}</th><th scope="col">{{ _('Retained') }}</th></tr></thead>
@@ -9,5 +10,5 @@
       {% endfor %}</tbody>
     </table>
   </div>
-</section>
+</div></section>
 {% endif %}

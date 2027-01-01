@@ -1,0 +1,8 @@
+{% if current_project %}<div class="dropdown project-switcher">
+ <button type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="{{ _('Project') }}: {{ current_project.name }}" aria-label="{{ _('Project') }}: {{ current_project.name }}. {{ _('Change project') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ sidebar_icons.projects }}"/></svg><span class="sidebar-label"><small>{{ _('Project') }}</small><strong>{{ current_project.name }}</strong></span><svg class="sidebar-label project-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
+ <ul class="dropdown-menu">
+  {% for item in project_choices %}<li><a class="dropdown-item{% if item.id == current_project.id %} active{% endif %}" href="{{ item.href }}"{% if item.id == current_project.id %} aria-current="true"{% endif %}>{{ item.name }}</a></li>{% endfor %}
+  <li><hr class="dropdown-divider"></li>
+  <li><a class="dropdown-item" href="{{ url_for('projects.index') }}">{{ _('All projects') }}</a></li>
+ </ul>
+</div>{% endif %}

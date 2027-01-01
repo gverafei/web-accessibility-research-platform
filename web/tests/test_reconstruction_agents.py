@@ -58,9 +58,9 @@ class ReconstructionAreaTests(unittest.TestCase):
             'low', [], call, lambda *args: {'signals':['form']},
             retrieve_framework_knowledge, json.loads, None, {}, Mock())
         prompt=call.call_args.args[2]
-        for field in ('guidance','pattern','contract','knowledge_version'):
+        for field in ('guidance','source','knowledge_version'):
             self.assertIn('"'+field+'"',prompt)
-        self.assertIn('https://www.w3.org/WAI/tutorials/forms/',prompt)
+        self.assertIn('https://www.w3.org/WAI/tutorials/',prompt)
         self.assertNotIn('"structure"',prompt)
         self.assertNotIn('components/navbar/',prompt)
 
@@ -162,7 +162,7 @@ class ReconstructionAreaTests(unittest.TestCase):
     def test_assembler_owns_one_document_and_framework(self):
         result=assemble_areas([{"area":"header","html":"<nav>Home</nav>"},{"area":"main","html":"<h1>Article</h1>"},{"area":"footer","html":"<p>Contact</p>"}],"Title","es")
         self.assertEqual(result.count('<main '),1)
-        self.assertEqual(result.count('bootstrap.min.css'),1)
+        self.assertEqual(result.count('bootstrap.min.css'),0)
         self.assertIn('href="#content"',result)
         self.assertIn('lang="es"',result)
 

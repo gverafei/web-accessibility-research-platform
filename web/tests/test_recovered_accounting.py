@@ -16,7 +16,7 @@ class RecoveredAccountingTests(unittest.TestCase):
             run={'total_input_tokens': 0, 'total_output_tokens': 0, 'execution_seconds': 65})
         self.assertIn('Token count unavailable', rendered)
         self.assertNotIn('0 tokens', rendered)
-        self.assertIn('65.0 s', rendered)
+        self.assertNotIn(' s<', rendered)  # run time has its own card
 
     def test_missing_iteration_accounting_is_not_displayed_as_free(self):
         rendered = self.env.get_template('_remediation_iteration_accounting.html').render(

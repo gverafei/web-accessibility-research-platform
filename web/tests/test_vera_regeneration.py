@@ -1,18 +1,38 @@
 import unittest
 from unittest.mock import patch,Mock
-from vera_regeneration import generation_messages,generation_evidence,complete_candidate,omission_context,resource_omissions,task_omissions,preservation_refinement_needed
+from vera_regeneration import generation_messages,generation_evidence,complete_candidate,omission_context,resource_omissions,task_omissions,preservation_refinement_needed,native_control_evidence
 from vera_prompt import SYSTEM_PROMPT
 
 
 class WholeRegenerationTests(unittest.TestCase):
-    def test_provider_request_preserves_temperature(self):
-        from remediation_jobs import call_model
-        response=Mock()
-        response.json.return_value={'model':'openai/gpt-6-sol','choices':[{'message':{'content':'complete response'}}],'usage':{}}
-        with patch('remediation_jobs.requests.post',return_value=response) as post:
-            call_model({'openrouter_base_url':'https://example.test','openrouter_api_key':'test'},'openai/gpt-6-sol','exact prompt',temperature=.7,cost_tier='low',output_token_limit=6000)
-        self.assertEqual(post.call_args.kwargs['json']['temperature'],.7)
-        self.assertEqual(post.call_args.kwargs['json']['max_tokens'],6000)
+
+    def test_markdown_regeneration_keeps_unnamed_login_controls_as_source_metadata(self):
+        source='<a href="/login"><input type="image" src="/login.png" title="Login"></a>'
+        messages=generation_messages('Sign in','https://example.org/',reference_document=source)
+        import json
+        control_message=next(m['content'] for m in messages if m['content'].startswith('ACQUIRED_NATIVE_CONTROL_EVIDENCE'))
+        controls=json.loads(control_message.split(': ',1)[1])
+        self.assertEqual(messages[2]['content'],'Sign in')
+        self.assertEqual(controls[0]['attributes']['type'],'image')
+        self.assertEqual(controls[0]['attributes']['src'],'https://example.org/login.png')
+        self.assertEqual(controls[0]['destination'],'https://example.org/login')
+        self.assertIsNone(controls[0]['form'])
+
+    def test_omission_feedback_detects_partial_loss_of_repeated_unnamed_controls(self):
+        source='<input type="image" src="/a.png"><input type="image" src="/b.png">'
+        missing=native_control_evidence(source,'https://example.org/','<input type="image" src="/a.png">')
+        self.assertEqual(len(missing),1)
+        self.assertEqual(missing[0]['attributes']['src'],'https://example.org/b.png')
+        self.assertEqual(native_control_evidence(source,'https://example.org/',source),[])
+        self.assertEqual(len(native_control_evidence(source,'https://example.org/','<button>Login</button>')),2)
+
+    def test_native_evidence_keeps_form_submissions_hidden_values_and_options(self):
+        source='<form action="/send" method="post"><input type="hidden" name="token" value="source-token"><select name="q"><option value="x">Original</option></select><input type="image" src="/submit.png"></form>'
+        controls=native_control_evidence(source,'https://example.org/')
+        self.assertEqual(len(controls),3)
+        self.assertEqual(controls[0]['attributes']['value'],'source-token')
+        self.assertEqual(controls[2]['form'],{'action':'https://example.org/send','method':'post'})
+        self.assertIn('value="x"',controls[1]['content'])
 
     def test_metrics_success_does_not_skip_content_or_task_refinement(self):
         self.assertTrue(preservation_refinement_needed('regenerate_refine',False,[]))
@@ -37,8 +57,8 @@ class WholeRegenerationTests(unittest.TestCase):
         self.assertNotIn('old theme',str(evidence))
         self.assertEqual(omission_context(source,source,'https://example.org/'),[])
     def test_original_message_roles_and_separate_complete_input(self):
-        messages=generation_messages('<html>Exact source</html>','https://example.org/')
-        self.assertEqual([m['role'] for m in messages],['system','user','user','user','user'])
+        messages=generation_messages('<html>Exact source</html>','https://example.org/',framework='source')
+        self.assertEqual([m['role'] for m in messages],['system','user','user','user'])
         self.assertTrue(messages[0]['content'].startswith(SYSTEM_PROMPT))
         self.assertEqual(messages[1]['content'],"Use the following content to create a new accessible web page version. The root URL is 'https://example.org/'.")
         self.assertEqual(messages[2]['content'],'<html>Exact source</html>')
@@ -55,18 +75,6 @@ class WholeRegenerationTests(unittest.TestCase):
         self.assertNotIn('old theme',str(missing))
         self.assertEqual(resource_omissions(source,source,'https://example.org/'),{'links':[],'images':[]})
 
-    def test_missing_resources_are_recomputed_after_invalid_output_without_history(self):
-        source='<a href="/help">Help</a><img src="/picture.jpg" alt="Office">'
-        first='<a href="https://example.org/help">Help</a>'
-        self.assertEqual(resource_omissions(source,first,'https://example.org/')['links'],[])
-        self.assertEqual(len(resource_omissions(source,first,'https://example.org/')['images']),1)
-        restored=first+'<img src="https://example.org/picture.jpg" alt="Office">'
-        self.assertEqual(resource_omissions(source,restored,'https://example.org/'),{'links':[],'images':[]})
-        from pathlib import Path
-        import remediation_jobs
-        worker_source=Path(remediation_jobs.__file__).read_text()
-        self.assertIn('resource_omissions(rendered_source,base_document,source_base)',worker_source)
-        self.assertNotIn('generator_messages',worker_source)
 
     def test_placeholder_links_do_not_falsely_count_as_the_source_home_url(self):
         source='<a href="/">Home</a><a href=" /help ">Help</a><a href="#section">Section</a><a href="javascript:void(0)">Toggle</a>'
@@ -76,14 +84,26 @@ class WholeRegenerationTests(unittest.TestCase):
         self.assertEqual(missing['images'],[])
 
     def test_structural_reference_is_selected_for_the_current_design_base(self):
-        messages=generation_messages('# Source','https://example.org/')
-        self.assertEqual(len(messages),5)
-        self.assertIn('bootstrap',messages[4]['content'])
+        messages=generation_messages('# Source','https://example.org/',framework='source')
+        self.assertEqual(len(messages),4)
+        self.assertIn('ACQUIRED_PAGE_CONTEXT',messages[3]['content'])
         evidence=generation_evidence(messages,'markdown','jina')
-        self.assertTrue(evidence['structural_reference'])
+        self.assertFalse(evidence['structural_reference'])
         self.assertEqual(evidence['temperature'],.5)
         self.assertNotIn('reproduction',evidence)
         self.assertNotIn('differences',evidence)
+
+    def test_initial_regeneration_keeps_grounding_and_structural_provenance(self):
+        grounding='Applicable ACT evidence: rule image-alt, source https://act-rules.github.io/'
+        messages=generation_messages('<img src="photo.jpg">','https://example.org/',framework='source',grounding=grounding)
+        evidence=generation_evidence(messages,'html','frozen browser DOM')
+        self.assertEqual(messages[-1]['content'],grounding)
+        self.assertEqual(messages[2]['content'],'<img src="photo.jpg">')
+        self.assertFalse(evidence['structural_reference'])
+        self.assertIsNone(evidence['structural_reference_metadata'])
+        self.assertEqual(evidence['messages'][-1]['content'],grounding)
+        empty=generation_messages('<p>Source</p>','https://example.org/',framework='source',grounding='')
+        self.assertEqual(len(empty),4)
 
     def test_experimental_temperature_is_recorded_not_silently_reset(self):
         messages=generation_messages('# Exact source','https://example.org/')
@@ -99,7 +119,7 @@ class WholeRegenerationTests(unittest.TestCase):
         self.assertEqual(complete_candidate('```html\n'+generated+'\n```',source,'https://example.org/'),generated)
 
     def test_empty_truncated_and_original_embedding_are_not_substituted(self):
-        for content in ('','x'*180001):
+        for content in ('',):
             with self.assertRaises(ValueError): generation_messages(content,'https://example.org/')
         for response in ('<p>Snippet</p>','<!doctype html><html><body>Incomplete','<!doctype html><html><body><iframe src="https://example.org/"></iframe></body></html>'):
             with self.assertRaises(ValueError): complete_candidate(response,'<html><body>Original</body></html>','https://example.org/')
@@ -116,3 +136,9 @@ class WholeRegenerationTests(unittest.TestCase):
     def test_script_literals_do_not_end_the_extracted_document_early(self):
         generated='<!doctype html><html><head><script>const example="</html>";</script></head><body><main>Source</main></body></html>'
         self.assertEqual(complete_candidate(generated+'\nNote: complete page.','<p>Source</p>','https://example.org/'),generated)
+
+    def test_large_regeneration_source_is_preserved_for_common_provider_guard(self):
+        content='<html><body><p>'+('source '*30000)+'</p></body></html>'
+        messages=generation_messages(content,'https://example.org/')
+        self.assertEqual(messages[2]['content'],content)
+        self.assertGreater(len(messages[2]['content']),180000)

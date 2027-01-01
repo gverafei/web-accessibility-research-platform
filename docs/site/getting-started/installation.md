@@ -1,6 +1,6 @@
 # Installation
 
-A11yResearch runs as six cooperating Docker services. Its single `docker-compose.yml` builds the application services from the repository so the application, extension and documentation correspond to the same source revision.
+A11yResearch runs as six cooperating Docker services. Its single `docker-compose.yml` builds them from the repository so the application, extension and documentation correspond to the same source revision.
 
 ## Requirements
 
@@ -21,7 +21,7 @@ cp .env.example .env
 
 Edit `.env` before starting. Set a private `SECRET_KEY`, database passwords and an appropriate time zone. Keep the database name/user consistent with the supplied Compose configuration. Do not commit `.env` or a provider key.
 
-For a first Axe/Lighthouse experiment, leave `OPENROUTER_API_KEY` and `WAVE_API_KEY` empty. Add them only when you want cloud remediation/categorization or WAVE, respectively.
+For a first measurement-only experiment, leave `OPENROUTER_API_KEY` empty and turn off **Verify each acquisition**. Add the key for visual verification, remediation or cloud categorization.
 
 ## Build and start
 
@@ -38,7 +38,7 @@ docker compose logs --tail=100 web db worker
 
 The web service compiles the English/Spanish translation catalogues from the checked-out source before serving requests. Compiled catalogues are generated locally, not committed to Git.
 
-Web and worker build from `web/Dockerfile`, evaluator from `evaluator/Dockerfile`, and dataset-server from `dataset_server/Dockerfile`. No prebuilt A11yResearch images are downloaded from Docker Hub. MySQL and Qdrant still use their official images; building the application also downloads base images and dependencies when they are not already cached.
+Web and worker build from `web/Dockerfile`, evaluator from `evaluator/Dockerfile`, dataset-server from `dataset_server/Dockerfile`, MySQL from `db/Dockerfile` and Qdrant from `qdrant/Dockerfile`. The last two start from the official images. Building downloads base images and dependencies when they are not already cached.
 
 To build without starting or restarting any service:
 
@@ -50,26 +50,26 @@ docker compose build
 
 | Service | Internal address | Published host address |
 | --- | --- | --- |
-| Web application | `web:5000` | `http://localhost:80` |
+| Web application | `web:5000` | `127.0.0.1:80` (port set by `WEB_HOST_PORT`) |
 | Worker | No HTTP listener | None |
-| Evaluator | `evaluator:3000` | `http://localhost:3000` |
+| Evaluator | `evaluator:3000` | None |
 | Dataset server | `dataset-server:8080` | None |
-| MySQL | `db:3306` | `localhost:3307` |
+| MySQL | `db:3306` | None |
 | Qdrant | `qdrant:6333` | None |
 
 Service names resolve inside the Docker network; they are not fixed IP addresses. See [architecture](../technical/architecture.md) for mounts and network boundaries.
 
 ## Confirm the installation
 
-1. Open **Configuration → General** and inspect the evaluator settings.
-2. Create a two-page acquisition without WAVE or an LLM.
-3. Confirm the evaluation progresses and opens a report with screenshots, Axe counts and Lighthouse scores.
+1. Open **Configuration** and check the time zone.
+2. Create a two-page acquisition with **Verify each acquisition** turned off.
+3. Confirm the evaluation progresses and opens a report with screenshots, Axe counts, IBM Equal Access violations and Lighthouse scores.
 4. Confirm **Manage URLs** lists the completed acquisitions.
 
-A read-only evaluator health check:
+A read-only evaluator health check, run from the web container:
 
 ```bash
-curl --fail http://localhost:3000/health
+docker compose exec web python -c "import urllib.request; print(urllib.request.urlopen('http://evaluator:3000/health').read().decode())"
 ```
 
 ## Stop and restart safely
@@ -82,4 +82,4 @@ docker compose start
 Pause a running evaluation through the UI before maintenance when practical. Do not run `down -v`: it deletes the named database/vector volumes. A database volume alone is not a complete backup; see [storage and backup](../technical/storage.md).
 
 !!! warning "Local research deployment"
-    The application does not provide a production multi-user authentication boundary. The supplied host ports are not restricted to loopback by Compose. Use a firewall or loopback port bindings and do not expose this installation directly to the public Internet.
+    The application does not provide a production multi-user authentication boundary. Compose publishes the web port on loopback only. Do not expose this installation directly to the public Internet.

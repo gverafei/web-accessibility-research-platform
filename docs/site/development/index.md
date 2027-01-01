@@ -7,9 +7,11 @@ The repository contains the Flask application, Node evaluator, dataset server, b
 ```text
 web/app/                 Flask routes, settings, jobs and remediation modules
 web/tests/               Python and JavaScript verification
+web/app/harness/         Remediation engine
 evaluator/               Browser/tool service and Node tests
 dataset_server/          Internal HTML/resource server
 browser_extension/       Chromium side panel and background worker
+db/, qdrant/             Service images
 docs/site/               Published user/developer documentation
 docs/tools/              Documentation verification helpers
 docker-compose.yml       Service topology and local builds
@@ -24,13 +26,12 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-The single Compose file mounts `web/app` into the web and worker containers.
+The single Compose file mounts `web/app` into the web and worker containers, and `results/` and `data/` into the evaluator.
 Evaluator changes require rebuilding its image. Python worker changes take
 effect after restarting that service; pause active work before a runtime update.
 The web service uses Gunicorn, so restart `web` after Python or cached-template
 changes even though the files are mounted. CSS/JavaScript may also need a browser
-reload or updated asset version. Recompile translations before serving changed
-messages (the normal web startup does this).
+reload or updated asset version. The web service compiles translations at startup.
 
 For changes to image dependencies or Dockerfiles, rebuild the affected service. Browser extension changes require its separate browser reload action.
 
@@ -43,7 +44,7 @@ python -m pip install -r web/requirements.txt
 pybabel compile -d web/app/translations
 ```
 
-Tests use controlled mocks and fixtures. Importing `main.py` initializes the application and database, while helper modules such as `automatic_recipe`, `sample_tranco` and `ToolRegistry` can be exercised independently.
+Tests use controlled mocks and fixtures. Importing `main.py` initializes the application and database unless `HARNESS_TESTING=1`. Helper modules such as `common_conditions`, `sample_tranco` and `ToolRegistry` can be exercised independently.
 
 ## Runtime integration
 

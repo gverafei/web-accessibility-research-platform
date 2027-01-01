@@ -18,9 +18,9 @@ Choose **Tranco** in New acquisition. The form obtains the latest standard top-m
 
 Labels are editable before submission. Reports derive group labels, ordering and
 weights from that evaluation's saved design. Earlier evaluations retain their
-original intervals and names; updating defaults does not relabel their data.
+original intervals and names.
 
-Choose independent whole-number counts for your study. A11yResearch imposes no fixed per-stratum or total observation-count cap: the target in a group must not exceed the domains available in that interval of the pinned ranking. A zero count disables a stratum. The values initially shown in the form are editable starting values, not a prescribed study design.
+Choose independent whole-number counts for your study. There is no fixed per-stratum or total cap: the target in a group must not exceed the domains available in that interval of the pinned ranking. A zero count disables a stratum. The values initially shown in the form are editable starting values, not a prescribed study design.
 
 For each enabled group, A11yResearch requests an ordered reserve of at least 10 candidates or the target count, whichever is larger. It records only the **unused domains actually available** in that group. Selecting all domains in an interval is allowed, but leaves no reserve; reserving candidates never reduces the requested primary target. Large collections require correspondingly more processing time, memory and disk space. See [acquisition capacity](acquisition.md#collection-size-and-resource-planning).
 
@@ -39,11 +39,11 @@ Pin the **list ID, digest, seed, boundaries, target counts and procedure version
 
 ## Recovery and replacement
 
-The evaluation actions support retrying failed candidates, replacing failures within the same stratum and filling vacancies after curation. Replacement follows the stored candidate order.
+Recovery is automatic. A failed page, including one rejected by visual verification, is retried once and then replaced by the next reserve of the same stratum, in the stored candidate order.
 
-The sampling manifest distinguishes technical failures, content exclusions and reserve substitutions. Content eligibility is defined by the researcher's study protocol; accessibility scores, language and cross-tool differences remain available for analysis.
+The sampling manifest records failures and reserve substitutions. Accessibility scores, language and cross-tool differences remain available for analysis.
 
-Download the sampling manifest from the evaluation to inspect selected/reserve roles, ranks and acquisition outcomes. Review flagged cases and evidence completeness before declaring a collection ready for release.
+Download the sampling manifest from the evaluation report to inspect selected and reserve roles, ranks and acquisition outcomes. Review flagged cases and evidence completeness before declaring a collection ready for release.
 
 ### When a stratum cannot reach its target
 
@@ -51,7 +51,7 @@ A11yResearch retries each unsuccessful website acquisition once. If it still fai
 
 If all eligible ranked candidates in that interval have already been tried, recovery ends for that group. Work in other groups continues. The worker eventually finalizes the evaluation with the successful observations retained and an **incomplete dataset** warning; `completed` is the processing lifecycle status, not a guarantee that all targets were achieved. The report keeps target and final counts separate, and failed URLs/error context remain available outside the valid measurement cohort.
 
-For example, selecting all 1,000 domains ranked 1–1,000 leaves no reserve. If only 800 succeed after controlled retries, the final count is **800 out of a target of 1,000**, with 200 unresolved failures. The target is not silently reduced, failures are not counted as zero-issue pages, and rank 1,001 cannot replace a top-group domain. A later researcher-requested retry cannot guarantee full coverage. Redefining the interval or ranking requires an explicit new design.
+For example, selecting all 1,000 domains ranked 1–1,000 leaves no reserve. If only 800 succeed after controlled retries, the final count is **800 out of a target of 1,000**, with 200 unresolved failures. The target is not silently reduced, failures are not counted as zero-issue pages, and rank 1,001 cannot replace a top-group domain. Redefining the interval or ranking requires an explicit new design.
 
 An evaluator/service interruption is different: A11yResearch retains the candidate and requeues the work rather than consuming its website retry. A temporarily unavailable pinned ranking is likewise not evidence that the domain pool is exhausted. See [jobs and recovery](../technical/jobs.md).
 

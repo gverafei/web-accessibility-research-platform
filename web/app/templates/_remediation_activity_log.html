@@ -14,12 +14,13 @@
       <span class="agentic-event-icon" aria-hidden="true">{{ event_icons.get(event.event_type,'·') }}</span>
       <time>{{ event.created_at }}</time>
       <div>
-        <div class="activity-event-heading"><strong>{{ event.actor }}</strong>
+        <div class="activity-event-heading"><strong>{{ _(event.actor) }}</strong>
           <span class="activity-type-badge activity-type-{{ event.activity_category }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ category_icons.get(event.activity_category,category_icons.function) }}"/></svg>{{ _(event.activity_label) }}</span>
         </div>
         <small class="activity-event-stage">{{ event.event_type|replace('_',' ') }}{% if event.activity_model %} · {{ event.activity_model }}{% endif %}</small>
         <small class="activity-event-description">{{ _(event.activity_description) }}</small>
-        <p>{{ event.activity_message }}</p>
+        {% if event.decision_cases %}<details class="activity-decision-questions"><summary>{{ _('Cases evaluated and answers') }} · {{ event.decision_cases|length }}</summary><div class="table-responsive"><table class="table table-sm research-table mb-0"><thead><tr><th>#</th><th>{{ _('Criterion evaluated') }}</th><th>{{ _('Element or text') }}</th><th>{{ _('Choices offered') }}</th><th>{{ _('Answer returned') }}</th></tr></thead><tbody>{% for case in event.decision_cases %}<tr><td>{{ loop.index }}</td><td>{{ case.criterion or _(event.decision_role) }}</td><td>{{ _(case.element) if case.element in ['Not recorded','Original and frozen replay','Original and repair candidate','Supplied page evidence'] else case.element }}</td><td><ul class="decision-choice-list">{% for choice in case.choices %}<li>{{ _(choice) if choice in ['No violation detected','Violation detected','Not applicable','Insufficient evidence','Usable reproduction','Essential content or appearance lost','Blank page','Access blocked','Unrelated content','Explicit adult content','Contrast measurement applies'] else choice }}</li>{% else %}<li>{{ _('Not recorded') }}</li>{% endfor %}</ul></td><td>{{ _(case.result) }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+        {% if event.event_type == 'decisions_call' %}<p>{{ _(event.decision_role) }}: {% if event.decision_cases %}{{ event.decision_cases|length }} {{ _('cases evaluated') }}{% else %}{{ _(event.decision_choice) }}{% endif %} · {{ _('Input tokens') }} {{ event.decision_input_tokens if event.decision_input_tokens is not none else '—' }} / {{ _('Output tokens') }} {{ event.decision_output_tokens if event.decision_output_tokens is not none else '—' }} · {{ event.decision_cost }} ({{ event.decision_cost_status }})</p>{% else %}<p>{{ _('Full technical details are available in the JSON download.') if event.activity_message == 'Full technical details are available in the JSON download.' else event.activity_message }}</p>{% endif %}
       </div>
     </li>
   {% else %}<li class="text-muted">{{ _('Activity logging starts with the next remediation run.') }}</li>{% endfor %}

@@ -13,16 +13,16 @@ test("WCAG profiles are cumulative and default profile covers WCAG 2.2 AA", () =
   assert.equal(AXE_PROFILES.wcag22aa.includes("best-practice"), false);
 });
 
-test("dynamic-page policy enables lazy scrolling by default", () => {
+test("dynamic-page policy always explores by scrolling, whatever the configuration says", () => {
   const previous = process.env.ENABLE_LAZY_LOAD_SCROLL;
-  delete process.env.ENABLE_LAZY_LOAD_SCROLL;
+  process.env.ENABLE_LAZY_LOAD_SCROLL = "false";
   try {
-    const policy = loadPolicy();
+    const policy = loadPolicy({ enable_lazy_load_scroll: "false" });
     assert.equal(policy.lazy_load_scroll, true);
     assert.equal(policy.interaction_activation, true);
     assert.equal(policy.scroll_delay_ms, 400);
     assert.equal(policy.page_settle_delay_ms, 2000);
-    assert.equal(policy.axe_hard_timeout_ms, 240000);
+    assert.equal(policy.axe_hard_timeout_ms, 360000);
     assert.equal(policy.dom_stability_window_ms, 1500);
   } finally {
     if (previous === undefined) delete process.env.ENABLE_LAZY_LOAD_SCROLL;
@@ -43,11 +43,9 @@ test("dynamic-page policy reads explicit experiment settings", () => {
 
 test("web configuration overrides environment policy values", () => {
   const policy = loadPolicy({
-    enable_lazy_load_scroll: "false",
     scroll_step_px: "420",
     page_settle_delay_ms: "750"
   });
-  assert.equal(policy.lazy_load_scroll, false);
   assert.equal(policy.scroll_step_px, 420);
   assert.equal(policy.page_settle_delay_ms, 750);
 });
@@ -78,6 +76,10 @@ test("acquisition recognizes relocation notices and security challenges", () => 
   assert.equal(isSecurityChallenge("https://example.org/captcha/check", ""), true);
   assert.equal(isSecurityChallenge("https://reddit.com/?js_challenge=1&jsc_token=x", ""), true);
   assert.equal(isSecurityChallenge("https://example.org/research", "Research portal"), false);
+  // A homepage whose login form asks for a captcha is not a challenge page.
+  assert.equal(isSecurityChallenge("https://www.uni.edu/", "Universidad", "Usuario Contraseña Captcha " + "noticia ".repeat(300)), false);
+  assert.equal(isSecurityChallenge("https://www.uni.edu/", "", "Resuelva el captcha para continuar"), true);
+  assert.equal(isSecurityChallenge("https://www.uni.edu/", "Attention Required! | Cloudflare", "x".repeat(5000)), true);
   assert.equal(isLocalDatasetUrl("http://dataset-server:8080/key/page.html"), true);
   assert.equal(isSecurityChallenge(
     "http://dataset-server:8080/key/security-verification.html",

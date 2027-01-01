@@ -83,13 +83,14 @@ class BornContentTests(unittest.TestCase):
         self.assertEqual(result[-1]['planner_area'],'main')
         self.assertEqual([item['id'] for item in result],[item['id'] for item in plan])
 
-    def test_assembler_pins_framework_without_leaving_incompatible_integrity(self):
-        resources='<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="old-hash"><script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="old-hash"></script>'
-        soup=BeautifulSoup(bind_content(self.layout.replace('</head>',resources+'</head>'),self.manifest),'html.parser')
-        self.assertIn('@5.3.8/',soup.link['href'])
-        self.assertIn('@5.3.8/',soup.script['src'])
-        self.assertFalse(soup.link.has_attr('integrity'))
-        self.assertFalse(soup.script.has_attr('integrity'))
+    def test_layout_does_not_inject_or_rewrite_external_design_dependencies(self):
+        source='<main><p>Source content</p></main>'
+        from born_content import content_manifest
+        manifest=self.manifest
+        layout=self.layout
+        output=bind_content(layout,manifest)
+        self.assertNotIn('cdn.jsdelivr',output)
+        with self.assertRaises(ValueError):bind_content(layout.replace('</body>','<script src="https://cdn.test/library.js"></script></body>'),manifest)
 
     def test_captured_duplicate_controls_get_unique_ids_and_local_labels(self):
         from born_content import readable_fragment

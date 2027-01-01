@@ -63,8 +63,9 @@ class RagMaintenanceTests(unittest.TestCase):
             kwargs['progress']('index', 60)
             self.assertEqual(rag_corpus.read_json('job.json')['percent'], 60)
             return {'synchronized_at':'2026-10-02T12:00:00+00:00'}
-        with patch('sync_act_rag.main', side_effect=execute):
+        with patch('sync_act_rag.main', side_effect=execute), patch('rag_sync_jobs.freeze_for_remediation') as freeze:
             self.assertTrue(jobs.process_pending())
+        freeze.assert_called_once()
         self.assertEqual(rag_corpus.read_json('job.json')['status'],'completed')
         self.assertEqual(rag_corpus.read_json('job.json')['percent'],100)
 

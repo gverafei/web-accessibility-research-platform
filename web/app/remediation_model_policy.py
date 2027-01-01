@@ -11,6 +11,3 @@ def reasoning_effort(model, tier):
     choice = next((choice for choice in choices if choice['tier'] == tier), choices[0] if choices else None)
     return choice['reasoning_effort'] if choice else None
 
-
-def reasoning_label(model, tier):
-    return EFFORT_LABELS[reasoning_effort(model, tier)]

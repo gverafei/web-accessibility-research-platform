@@ -48,24 +48,12 @@ Deployment uses the `github-pages` environment with Pages/id-token permissions. 
 
 The canonical URL is `https://gverafei.github.io/web-accessibility-research-platform/`. Update `site_url` and README links together if the repository/owner or custom domain changes.
 
-The source repository and documentation website are public. Review both source
-changes and generated site content for confidential information before publishing;
-credentials, captured pages and private research material must remain outside them.
+Review both source changes and generated site content for confidential information before publishing. Credentials, captured pages and private research data must remain outside them.
 
 ## Scope and versions
 
-The main-branch site describes the current software. A pinned revision or release connects an experiment to the corresponding source. Maintained versions can have separate documentation when their workflows differ.
+The main-branch site describes the current software. A pinned revision or release connects an experiment to the corresponding source.
 
-When a manuscript clarification concerns implemented behavior, reconcile the
-relevant guide or technical page too: metric definitions, sampling, retrieval,
-exchange and model selection must agree with the actual code. Do not copy
-private study records or describe a historical example as a test of a newer
-format. A terminology difference should be explained rather than silently
-renaming interface controls.
+When implemented behavior changes, update the relevant guide and technical pages: metric definitions, sampling, retrieval, exchange and model selection must agree with the code. Explain a terminology difference rather than silently renaming interface controls.
 
-Review connected workflows together: navigation/loading/search, sampling and
-chart denominators, comparison filters, preservation metrics, model selection,
-stored-result reuse, per-run budgets, retrieval maintenance and exchange format.
-Check actual routes/defaults rather than copying old screenshots or manuscript
-values. A documentation update is not a publication: rebuild/check locally and
-deploy only after the reviewed software snapshot is authorized for publication.
+Review connected workflows together: navigation, projects, sampling and chart denominators, comparisons, preservation metrics, model selection, stored-result reuse, per-run limits, retrieval maintenance and exchange format. Check actual routes and defaults rather than copying old screenshots.

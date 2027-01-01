@@ -30,18 +30,27 @@ class LiveHistoryTests(unittest.TestCase):
         Babel(self.app)
         self.app.register_blueprint(remediation_bp)
 
-    def fetch(self, row):
+    def fetch(self, row, iterations=None):
         conn = MagicMock(); cursor = conn.cursor.return_value
-        cursor.fetchall.side_effect = [[row], []]
+        cursor.fetchall.side_effect = [[row], iterations or [], []]
         with patch('routes.remediation.get_connection', return_value=conn):
             response = self.app.test_client().get('/remediation/?live_ids=651')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
-        self.assertIn('WHERE rr.id IN (%s)', cursor.execute.call_args_list[0].args[0])
-        self.assertEqual(cursor.execute.call_args_list[0].args[1], (651,))
+        self.assertIn('AND rr.id IN (%s)', cursor.execute.call_args_list[0].args[0])
+        self.assertEqual(cursor.execute.call_args_list[0].args[1], (1, 651))
         self.assertIn('WHERE run_id IN (%s)', cursor.execute.call_args_list[1].args[0])
+        self.assertIn('harness_outcome_json FROM remediation_runs WHERE id IN (%s)',
+                      cursor.execute.call_args_list[2].args[0])
+        self.assertEqual(cursor.execute.call_args_list[2].args[1], [651])
         self.assertFalse(conn.commit.called)
         return BeautifulSoup(response.get_data(as_text=True), 'html.parser')
+
+    def test_live_refresh_keeps_all_persisted_iteration_ids_searchable(self):
+        dom = self.fetch(run(), [{'id':2110,'run_id':651,'iteration_number':1},
+                                {'id':2112,'run_id':651,'iteration_number':3}])
+        ids = json.loads(dom.select_one('tbody[data-history-entry]')['data-search-ids'])
+        self.assertEqual(ids, {'run':'651','iterations':['2110','2112']})
 
     def test_running_rows_show_real_progress_not_false_success(self):
         dom = self.fetch(run())
@@ -68,9 +77,10 @@ class LiveHistoryTests(unittest.TestCase):
         self.assertIn('-228.4%', dom.select_one('.remediation-metric-change.regressed').get_text())
         self.assertIn('+58.3%', dom.get_text())
         self.assertFalse(dom.select_one('button[type=submit]').has_attr('disabled'))
-        self.assertIn('--tier-color:#2f9e66', dom.select_one('.remediation-model-tier')['style'])
-        self.assertIn('Medium', dom.select_one('.remediation-model-tier').get_text())
-        self.assertIn('Light', dom.select_one('.run-model-reasoning').get_text())
+        # The reasoning badge was removed: each model states its own reasoning levels.
+        self.assertIsNone(dom.select_one('.run-model-column .remediation-model-tier'))
+        self.assertIn('Light', dom.select_one('.run-model-reasoning-used').get_text())
+        self.assertIsNone(dom.select_one('.slider-chip'))
         export = dom.select_one('a.warp-export')
         self.assertEqual(export['href'], '/remediation/651/export')
         self.assertEqual(export.get_text(strip=True), 'Export data')

@@ -7,7 +7,7 @@ import json
 import re
 from collections import Counter
 from bs4 import BeautifulSoup, Comment
-from urllib.parse import urljoin
+from page_urls import urljoin
 from born_media import mark_footer_media, FOOTER_MEDIA_CSS
 
 READABLE_CONTENT_CSS='''body{line-height:1.65} .warp-content-block{min-width:0;margin-block:1rem}
@@ -221,15 +221,8 @@ def bind_content(document, manifest, fragment=False, document_title=None):
         raise ValueError(f'Born layout slots must equal {required} in that exact order; received {found}')
     if not fragment and len(soup.select('main'))!=1:
         raise ValueError('Born layout must own exactly one main landmark')
-    for script in soup.select('script'):
-        if script.get_text(strip=True) or not re.fullmatch(r'https://cdn\.jsdelivr\.net/npm/bootstrap@5\.3\.\d+/dist/js/bootstrap\.bundle(?:\.min)?\.js',script.get('src','')):
-            raise ValueError('Born layout may load only the owned Bootstrap bundle; application behavior is not invented')
-        script['src']='https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js'
-        script.attrs.pop('integrity',None)
-    for link in soup.select('link[href]'):
-        if re.fullmatch(r'https://cdn\.jsdelivr\.net/npm/bootstrap@5\.3\.\d+/dist/css/bootstrap(?:\.min)?\.css',link['href']):
-            link['href']='https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css'
-            link.attrs.pop('integrity',None)
+    if soup.select('script'):
+        raise ValueError('Protected layout cannot inject an external behavior dependency')
     if soup.select('iframe,object,embed,meta[http-equiv="refresh"]'):
         raise ValueError('Born layout must not substitute embedded pages or redirects for content slots')
     validate_layout_css('\n'.join(node.get_text() for node in soup.select('style'))+'\n'+'\n'.join(node.get('style','') for node in soup.find_all(True)))

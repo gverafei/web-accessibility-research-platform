@@ -1,22 +1,15 @@
+import os
+import re
+import requests
+from bs4 import BeautifulSoup
+from page_urls import urljoin
 """Frozen-source acquisition QA and task-aware intermediate representations."""
 import os
 import re
 import requests
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin
 
 
-def extraction_quality(network_html, rendered_html):
-    def inspect(source):
-        soup=BeautifulSoup(source,"html.parser")
-        for node in soup.select("script,style,noscript,template"): node.decompose()
-        return {"words":len(soup.get_text(" ",strip=True).split()),"links":len(soup.select("a[href]")),"images":len(soup.select("img")),"forms":len(soup.select("form")),"iframes":len(soup.select("iframe"))}
-    network, rendered=inspect(network_html),inspect(rendered_html)
-    warnings=[]
-    if rendered["words"] < network["words"]*.8: warnings.append("Rendered document has substantially less text than network source; retain both views")
-    if rendered["iframes"]: warnings.append("Embedded documents require separate acquisition; main-document extraction is not complete for iframe tasks")
-    if re.search(r"<title>\s*(error response|access denied|just a moment)",rendered_html,re.I): warnings.append("Possible error/challenge snapshot")
-    return {"network":network,"rendered":rendered,"warnings":warnings,"method":"frozen network source + browser-rendered DOM; no silent re-acquisition"}
 
 
 def local_markdown(source, base_url):
@@ -34,10 +27,10 @@ def local_markdown(source, base_url):
     for node in soup.select("a[href]"):
         node.replace_with(f" [{node.get_text(' ',strip=True)}]({urljoin(base_url,node.get('href'))}) ")
     for node in soup.select("h1,h2,h3,h4,h5,h6"):
-        node.insert_before("\n"+"#"*int(node.name[1])+" "); node.insert_after("\n")
+        node.insert_before("\n"+"#"*int(node.name[1])); node.insert_after("\n")
     for node in soup.select("p,li,section,article,nav,header,footer,tr"):
         node.insert_before("\n"); node.insert_after("\n")
-    return re.sub(r"\n{3,}","\n\n",soup.get_text()).strip()
+    return re.sub(r"\n{3,}","\n\n",soup.get_text(" ")).strip()
 
 
 def markdown_quality(source, markdown, base_url):
@@ -54,6 +47,18 @@ def markdown_quality(source, markdown, base_url):
             'missing_links':sorted(url for url in links if url not in markdown),
             'text_vocabulary_retained_percent':round(100*len(words&retained)/max(1,len(words)),2)}
 
+
+def extraction_quality(network_html, rendered_html):
+    def inspect(source):
+        soup=BeautifulSoup(source,"html.parser")
+        for node in soup.select("script,style,noscript,template"): node.decompose()
+        return {"words":len(soup.get_text(" ",strip=True).split()),"links":len(soup.select("a[href]")),"images":len(soup.select("img")),"forms":len(soup.select("form")),"iframes":len(soup.select("iframe"))}
+    network, rendered=inspect(network_html),inspect(rendered_html)
+    warnings=[]
+    if rendered["words"] < network["words"]*.8: warnings.append("Rendered document has substantially less text than network source; retain both views")
+    if rendered["iframes"]: warnings.append("Embedded documents require separate acquisition; main-document extraction is not complete for iframe tasks")
+    if re.search(r"<title>\s*(error response|access denied|just a moment)",rendered_html,re.I): warnings.append("Possible error/challenge snapshot")
+    return {"network":network,"rendered":rendered,"warnings":warnings,"method":"frozen network source + browser-rendered DOM; no silent re-acquisition"}
 
 def markdown_representation(source, base_url, provider="local"):
     """Jina receives the frozen HTML, not a new live URL crawl."""

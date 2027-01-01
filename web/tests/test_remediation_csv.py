@@ -13,6 +13,49 @@ from remediation_csv import FIELDS, remediation_csv
 
 
 class RemediationCsvTests(unittest.TestCase):
+    def test_dynamic_run_identity_remains_distinct_from_the_executed_strategy(self):
+        self.run.update(dynamic_level=True, accessibility_priority=55,
+                        intervention_version='two-patch-creative-regeneration-v2')
+        strategy = json.loads(self.iterations[0]['strategy_json'])
+        strategy.update(assigned_level=2, wire_level=3)
+        self.iterations[0]['strategy_json'] = json.dumps(strategy)
+        rows = self.rows(remediation_csv(self.run, self.source, self.iterations))
+        self.assertEqual({row['run_strategy'] for row in rows}, {'P5'})
+        self.assertEqual(rows[1]['assigned_level'], '2')
+        self.assertEqual(rows[1]['wire_level'], '3')
+        self.assertEqual(rows[1]['run_accessibility_priority'], '55')
+
+    def test_evaluable_fragment_keeps_its_measured_scores(self):
+        self.iterations[0]['strategy_json']={'baseline':{'evaluable':True,
+            'complete_document':False,'format':'html-fragment'}}
+        row=self.rows(remediation_csv(self.run,self.source,self.iterations))[1]
+        self.assertEqual(row['proposal_document_status'],'partial_document')
+        self.assertEqual(row['axe_issue_instances'],'3')
+        self.assertEqual(row['lighthouse_score'],'93')
+
+    def test_unavailable_response_exports_cost_without_candidate_or_page_metrics(self):
+        self.run.update(execution_mode='single_shot', accepted_iteration_id=None,
+            harness_outcome_json={'selected':{'original':False},
+                'output_evidence':{'evaluable':False}, 'stop_reason':'Response unavailable'})
+        rows=self.rows(remediation_csv(self.run,self.source,[]))
+        self.assertEqual([r['row_kind']for r in rows],['original','unavailable_output'])
+        missing=rows[1]
+        self.assertEqual(missing['proposal_document_status'],'response_unavailable')
+        self.assertEqual(missing['cost_usd'],'0.00298868')
+        self.assertEqual(missing['iteration_number'],'')
+        self.assertEqual(missing['axe_issue_instances'],'')
+        self.assertEqual(missing['lighthouse_score'],'')
+
+    def test_plain_taxonomy_counts_export_original_and_retained_only(self):
+        self.run['harness_outcome_json']=json.dumps({'selected':{'original':False},'taxonomy_measurement':{
+            'original':{'categories':{'Syntactic':{'failed':4,'judged':115},'Semantic':{'failed':2,'judged':17,'unassessed':71},'Layout':{'failed':39,'judged':132}}},
+            'retained':{'categories':{'Syntactic':{'failed':0,'judged':123},'Semantic':{'failed':4,'judged':16,'unassessed':75},'Layout':{'failed':13,'judged':152}}}}})
+        rows=self.rows(remediation_csv(self.run,self.source,self.iterations))
+        self.assertEqual(rows[0]['taxonomy_layout_failures'],'39')
+        self.assertEqual(rows[1]['taxonomy_layout_failures'],'13')
+        self.assertEqual(rows[1]['taxonomy_semantic_failures'],'4')
+        self.assertEqual(rows[2]['taxonomy_layout_failures'],'')
+
     def setUp(self):
         self.run = {'id': 21, 'source_result_id': 11, 'title': 'Repair, "UV" á',
                     'status': 'completed_with_warnings', 'accepted_iteration_id': 31,
@@ -57,6 +100,44 @@ class RemediationCsvTests(unittest.TestCase):
         self.assertEqual(rows[2]['run_error_message'], 'Timeout after best candidate')
         self.assertEqual((self.run, self.source, self.iterations), before)
 
+    def test_coordinator_retention_overrides_historical_sql_link(self):
+        from remediation_report_presentation import retained_summary, iteration_ordinals
+        self.iterations[0]['iteration_number'] = 3
+        self.iterations[1]['iteration_number'] = 7
+        self.run.update(max_axe=5,min_lighthouse=90,accepted_iteration_id=32,
+            harness_outcome_json=json.dumps({'selected':{'original':False,'audit_id':'sql-run-21-attempt-2-audit'},'axe':3,'lighthouse':93}))
+        summary=retained_summary(self.run,self.iterations)
+        self.assertEqual(summary['id'],31)
+        rows=self.rows(remediation_csv(self.run,self.source,self.iterations))
+        self.assertEqual([r['is_retained'] for r in rows],['False','True','False'])
+        self.assertEqual([r['iteration_number'] for r in rows], ['', '1', '2'])
+        self.assertEqual(iteration_ordinals(list(reversed(self.iterations))), {31: 1, 32: 2})
+        self.assertEqual([item['iteration_number'] for item in self.iterations], [3, 7])
+        self.assertEqual(self.run['accepted_iteration_id'],32) # immutable historical record
+
+    def test_rejected_regression_exports_proposal_measurement_not_retained_original(self):
+        self.run.update(accepted_iteration_id=None,harness_outcome_json={'selected':{'original':True}})
+        self.iterations[0]['axe_wcag_violations']=20
+        self.iterations[0]['lighthouse_score']=80
+        rows=self.rows(remediation_csv(self.run,self.source,self.iterations))
+        self.assertEqual(rows[0]['experiment_role'],'baseline')
+        self.assertEqual(rows[1]['experiment_role'],'generated_proposal')
+        self.assertEqual(rows[1]['axe_issue_instances'],'20')
+        self.assertLess(float(rows[1]['axe_reduction_percent']),0)
+        self.assertLess(float(rows[1]['lighthouse_increase_percent']),0)
+        self.assertEqual(rows[0]['is_retained'],'True')
+        self.assertEqual(rows[1]['is_retained'],'False')
+
+    def test_historical_prose_score_is_raw_evidence_without_page_result(self):
+        self.iterations[0].update(axe_wcag_violations=2,lighthouse_score=50,
+            strategy_json={'baseline':{'output':'raw zero-shot response recorded; no unique complete HTML document'}})
+        rows=self.rows(remediation_csv(self.run,self.source,self.iterations))
+        self.assertEqual(rows[1]['proposal_document_status'],'no_complete_document')
+        self.assertEqual(rows[1]['raw_axe_issue_instances'],'2')
+        self.assertEqual(rows[1]['raw_lighthouse_score'],'50')
+        for key in ('axe_issue_instances','lighthouse_score','axe_reduction_percent','lighthouse_increase_percent','targets_met'):
+            self.assertEqual(rows[1][key],'')
+
     def test_null_metrics_and_missing_rag_are_not_measured_zeros(self):
         self.source['axe_wcag_violations'] = None
         self.run['accepted_iteration_id'] = None
@@ -64,12 +145,27 @@ class RemediationCsvTests(unittest.TestCase):
         rows = self.rows(remediation_csv(self.run, self.source, self.iterations))
         self.assertEqual(rows[0]['axe_issue_instances'], '')
         self.assertEqual(rows[2]['lighthouse_score'], '')
-        self.assertEqual(rows[1]['wave_aim_score'], '')
+        self.assertNotIn('wave_aim_score', rows[1])
         self.assertEqual(rows[1]['rag_used'], 'False')
         self.assertEqual(rows[1]['rag_example_count'], '0')
         self.assertEqual(rows[2]['rag_used'], '')
         self.assertEqual(rows[2]['rag_example_count'], '')
         self.assertEqual(rows[1]['is_retained'], '')
+
+    def test_taxonomy_export_only_describes_assessed_documents_and_retained_original(self):
+        self.run['harness_outcome_json']=json.dumps({'selected':{'original':True},'distance':0,
+            'taxonomy_measurement':{'version':'taxonomy-test','status':'completed',
+                'original_assessment_id':'same','retained_assessment_id':'same',
+                'original':{'categories':{}},'retained':{'categories':{}},
+                'comparison':{'excluded_original_ids':['ambiguous']},
+                'measurement_cost_usd':0.01,'shared_baseline_cost_usd':0.01}})
+        self.run['accepted_iteration_id']=None
+        rows=self.rows(remediation_csv(self.run,self.source,self.iterations))
+        self.assertEqual(rows[0]['is_retained'],'True')
+        self.assertEqual(rows[0]['dom_distance_percent'],'0.0')
+        self.assertEqual(rows[0]['taxonomy_assessment_id'],'same')
+        self.assertEqual(json.loads(rows[0]['taxonomy_comparison_json'])['excluded_original_ids'],['ambiguous'])
+        self.assertEqual(rows[1]['taxonomy_summary_json'],'')
 
     def test_rag_enabled_is_distinct_from_retrieved_examples(self):
         rows = self.rows(remediation_csv(self.run, self.source, self.iterations))

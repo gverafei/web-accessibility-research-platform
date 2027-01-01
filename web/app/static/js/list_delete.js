@@ -9,6 +9,7 @@
         try {
             if (!await window.warpConfirm(form.dataset.confirm, {
                 danger: true, confirmLabel: form.dataset.confirmLabel,
+                items: form.dataset.confirmItems ? JSON.parse(form.dataset.confirmItems) : [],
             })) return;
             done = window.warpButtonBusy?.(button);
             button.disabled = true;
@@ -27,8 +28,8 @@
                 await window.warpAlert(messages.map(item => item.textContent.trim()).join('\n') || form.dataset.deleteError);
                 return;
             }
-            const summary = main.querySelector('.experiment-summary-grid');
-            const currentSummary = document.querySelector('main .experiment-summary-grid');
+            const summary = main.querySelector('.summary-metrics');
+            const currentSummary = document.querySelector('main .summary-metrics');
             if (summary && currentSummary) currentSummary.replaceWith(summary);
             const row = form.closest('tr');
             const table = row.closest('table');

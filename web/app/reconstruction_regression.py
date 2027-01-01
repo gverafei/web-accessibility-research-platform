@@ -5,7 +5,7 @@ import json
 import re
 from pathlib import Path
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin
+from page_urls import urljoin
 
 
 def checkpoint_areas(state, candidate, raw_axe_path, plan, base_url=None):

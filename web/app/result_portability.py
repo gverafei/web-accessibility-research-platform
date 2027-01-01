@@ -7,13 +7,14 @@ import re
 import stat
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 
 ARTIFACT_COLUMNS = (
     "source_snapshot_path", "response_source_path",
-    "screenshot_path", "axe_raw_path", "lighthouse_raw_path",
-    "wave_raw_path", "semantic_raw_path",
+    "screenshot_path", "axe_raw_path", "lighthouse_raw_path", "ibm_raw_path",
+    "semantic_raw_path",
 )
 PROVENANCE_COLUMNS = {
     "id", "experiment_id", "source_result_id", "source_experiment_id",
@@ -44,22 +45,23 @@ def normalize_url(value):
     return urlunsplit((scheme, hostname, path, parsed.query, ""))
 
 
-def evaluation_signature(settings, include_wave, include_semantic, provider, model, axe_standard):
+def evaluation_signature(settings, axe_standard, viewport="1920x1080", browser_identity=""):
+    """Captures are reused only when standard, screen size, identity and capture timing match."""
     payload = {
         "axe_standard": axe_standard,
-        "include_wave": bool(include_wave),
-        "include_semantic": bool(include_semantic),
-        "semantic_provider": provider if include_semantic else None,
-        "semantic_model": model if include_semantic else None,
-        "wave_report_type": settings.get("wave_report_type") if include_wave else None,
+        "viewport": viewport,
         "runtime": {
             key: settings.get(key) for key in (
                 "page_load_timeout_ms", "network_idle_timeout_ms", "page_settle_delay_ms",
-                "dom_stability_window_ms", "dom_stability_timeout_ms", "enable_lazy_load_scroll",
+                "dom_stability_window_ms", "dom_stability_timeout_ms",
                 "scroll_step_px", "scroll_delay_ms", "max_scroll_steps",
             )
         },
+        # VERSION in evaluator/lazy_exploration.js: a page explored differently is another capture.
+        "exploration": "lazy-exploration-v2",
     }
+    if browser_identity:
+        payload["browser_identity"] = browser_identity
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -72,10 +74,45 @@ def json_value(value):
     return value
 
 
-def copy_artifacts(result, destination_experiment_id):
+def copy_snapshot_evidence(source, target, allowed_root):
+    """Keep frozen resources and viewport segments with their owning snapshot."""
+    source = Path(source)
+    target = Path(target)
+    root = Path(allowed_root).resolve()
+
+    def saved_file(path):
+        resolved = path.resolve()
+        if not resolved.is_relative_to(root) or not resolved.is_file():
+            raise ValueError('Saved snapshot evidence is unavailable within the results directory.')
+        return resolved
+
+    package = Path(str(source) + '.resources.json')
+    if package.exists():
+        shutil.copy2(saved_file(package), str(target) + '.resources.json')
+
+    descriptor = Path(str(source) + '.segments.json')
+    if descriptor.exists():
+        original = saved_file(descriptor).read_bytes()
+        data = json.loads(original)
+        for index, segment in enumerate(data['segments']):
+            segment_path = Path(segment['path'])
+            if not segment_path.is_absolute():
+                segment_path = source.parent / segment_path
+            segment_path = saved_file(segment_path)
+            destination = Path(str(target) + f'.segment-{index}' + segment_path.suffix)
+            shutil.copy2(segment_path, destination)
+            segment['path'] = str(destination)
+        # Only segment locations change; image bytes and capture metadata stay intact.
+        Path(str(target) + '.segments.json').write_bytes(
+            json.dumps(data, ensure_ascii=False).encode() if data['segments'] else original)
+
+
+def copy_artifacts(result, destination_experiment_id, *, raw_root='/results/raw'):
     copied = dict(result)
-    destination = os.path.realpath(f"/results/raw/experiment_{destination_experiment_id}")
-    allowed_root = os.path.realpath("/results/raw")
+    from accessibility_taxonomy.inventory import read_acquired, sidecar_path
+    taxonomy = read_acquired(result.get('source_snapshot_path'))
+    allowed_root = os.path.realpath(raw_root)
+    destination = os.path.realpath(os.path.join(allowed_root, f"experiment_{destination_experiment_id}"))
     os.makedirs(destination, exist_ok=True)
     for column in ARTIFACT_COLUMNS:
         source = result.get(column)
@@ -91,6 +128,10 @@ def copy_artifacts(result, destination_experiment_id):
             counter += 1
         shutil.copy2(resolved, target)
         copied[column] = target
+        if column == 'screenshot_path':
+            copy_snapshot_evidence(resolved, target, allowed_root)
+    if taxonomy and copied.get('source_snapshot_path'):
+        sidecar_path(copied['source_snapshot_path']).write_text(json.dumps(taxonomy,ensure_ascii=False))
     return copied
 
 
@@ -117,21 +158,6 @@ def clone_result(cursor, source, destination_experiment_id, provenance, copy_fil
     return cursor.lastrowid
 
 
-def encode_artifacts(result):
-    artifacts = {}
-    allowed_root = os.path.realpath("/results/raw")
-    for column in ARTIFACT_COLUMNS:
-        path = result.get(column)
-        resolved = os.path.realpath(path) if path else ""
-        if resolved.startswith(f"{allowed_root}{os.sep}") and os.path.isfile(resolved):
-            with open(resolved, "rb") as file:
-                artifacts[column] = {
-                    "filename": os.path.basename(resolved),
-                    "base64": base64.b64encode(file.read()).decode("ascii"),
-                }
-    return artifacts
-
-
 def validate_portable_payload(payload):
     if not isinstance(payload, dict) or payload.get("format") != "warp-experiment" or payload.get("version") not in {3,4}:
         raise ValueError("unsupported format")
@@ -153,6 +179,10 @@ def validate_portable_payload(payload):
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or not normalized or normalized in seen:
             raise ValueError("invalid or duplicate URL")
         seen.add(normalized)
+        if payload['version'] == 4:
+            validate_evidence(entry)
+        elif entry.get('evidence'):
+            raise ValueError('evidence requires version 4')
         artifacts = entry.get("artifacts", {})
         if not isinstance(artifacts, dict) or any(key not in ARTIFACT_COLUMNS for key in artifacts):
             raise ValueError("invalid artifacts")
@@ -178,7 +208,7 @@ def validate_archive_artifacts(payload, archive, max_total_bytes=32*1024**3):
         return
     total, seen = 0, set()
     for entry in payload['results']:
-        for artifact in entry.get('artifacts',{}).values():
+        for artifact in [*entry.get('artifacts',{}).values(), *entry.get('evidence',{}).values()]:
             name=artifact['member']
             if name in seen:
                 raise ValueError('duplicate artifact reference')
@@ -221,4 +251,96 @@ def decode_artifacts(result, artifacts, destination_experiment_id, archive=None)
             else:
                 file.write(base64.b64decode(artifact["base64"], validate=True))
         result[column] = target
+    return result
+
+
+EVIDENCE_KEY = re.compile(r'^(resources|segments|segment-[0-9]{1,3})$')
+
+
+def snapshot_evidence_files(screenshot_path, artifact_root='/results/raw'):
+    """Frozen companions of a capture: resource package, segment map and its images.
+
+    Returns [(key, path)] inside artifact_root. The resource package is
+    self-contained (bodies in base64); the segment map holds absolute paths,
+    which the importer rewrites for the new location.
+    """
+    if not screenshot_path:
+        return []
+    root = Path(artifact_root).resolve()
+    source = Path(screenshot_path)
+
+    def inside(path):
+        resolved = path.resolve()
+        return resolved if root in resolved.parents and resolved.is_file() else None
+
+    files = []
+    package = inside(Path(str(source) + '.resources.json'))
+    if package:
+        files.append(('resources', package))
+    descriptor = inside(Path(str(source) + '.segments.json'))
+    if descriptor:
+        segments = json.loads(descriptor.read_bytes()).get('segments') or []
+        images = []
+        for index, segment in enumerate(segments):
+            path = Path(segment.get('path') or '')
+            if not path.is_absolute():
+                path = source.parent / path
+            image = inside(path)
+            if image is None:
+                return files  # an incomplete map is not portable evidence
+            images.append((f'segment-{index}', image))
+        files.extend([('segments', descriptor), *images])
+    return files
+
+
+def validate_evidence(entry):
+    """Optional v4 'evidence': same member contract as artifacts."""
+    evidence = entry.get('evidence', {})
+    if not isinstance(evidence, dict):
+        raise ValueError('invalid evidence')
+    for key, item in evidence.items():
+        if (not EVIDENCE_KEY.match(str(key)) or not isinstance(item, dict) or
+                not isinstance(item.get('member'), str) or not item['member'].startswith('artifacts/') or
+                '\\' in item['member'] or '..' in item['member'].split('/') or
+                not re.fullmatch(r'[0-9a-f]{64}', str(item.get('sha256') or '')) or
+                not isinstance(item.get('size'), int) or item['size'] < 0):
+            raise ValueError('invalid evidence member')
+    if evidence and ('segments' in evidence) != any(key.startswith('segment-') for key in evidence):
+        raise ValueError('incomplete segment evidence')
+    return evidence
+
+
+def _extract(archive, item, target):
+    digest = hashlib.sha256()
+    with archive.open(item['member']) as source, open(target, 'wb') as file:
+        while chunk := source.read(64 * 1024):
+            file.write(chunk); digest.update(chunk)
+    if digest.hexdigest() != item['sha256']:
+        raise ValueError('evidence SHA-256 mismatch')
+
+
+def decode_evidence(result, entry, archive):
+    """Restore frozen evidence beside the imported screenshot, and the taxonomy sidecar."""
+    evidence = entry.get('evidence') or {}
+    screenshot = result.get('screenshot_path')
+    if evidence and screenshot:
+        if 'resources' in evidence:
+            _extract(archive, evidence['resources'], screenshot + '.resources.json')
+        if 'segments' in evidence:
+            descriptor = screenshot + '.segments.json'
+            _extract(archive, evidence['segments'], descriptor)
+            data = json.loads(Path(descriptor).read_bytes())
+            for index, segment in enumerate(data.get('segments') or []):
+                item = evidence.get(f'segment-{index}')
+                if item is None:
+                    raise ValueError('missing segment evidence')
+                suffix = Path(str(segment.get('path') or '')).suffix or '.jpg'
+                target = f'{screenshot}.segment-{index}{suffix}'
+                _extract(archive, item, target)
+                segment['path'] = target
+            Path(descriptor).write_text(json.dumps(data, ensure_ascii=False))
+    taxonomy = entry.get('taxonomy_inventory')
+    if isinstance(taxonomy, dict) and result.get('source_snapshot_path'):
+        from accessibility_taxonomy.inventory import sidecar_path
+        sidecar_path(result['source_snapshot_path']).write_text(json.dumps(taxonomy, ensure_ascii=False))
     return result

@@ -1,0 +1,163 @@
+/* SoftwareX (A11yResearch) screens on the harness: shared page components. */
+.platform-page { max-width: none; margin: 0; }
+.platform-heading { margin: 4px 0 20px; }
+.platform-heading h1 { margin: 0 0 6px; font-size: 1.75rem; font-weight: 700; letter-spacing: -.015em; color: var(--ui-ink); }
+.platform-heading p { max-width: none; margin: 0; color: var(--ui-muted); line-height: 1.5; }
+
+.platform-card {
+  border: 1px solid var(--shell-line, var(--ui-line));
+  border-radius: 16px;
+  background: var(--ui-surface);
+  box-shadow: 0 1px 2px #0000000a, 0 4px 16px #0000000a;
+}
+.platform-form { padding: 8px 24px 0; }
+
+.platform-step { margin: 0; padding: 18px 0 20px; border: 0; border-bottom: 1px solid var(--shell-line, var(--ui-line)); }
+.platform-step > legend {
+  float: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: 1rem;
+  font-weight: 650;
+  color: var(--ui-ink);
+}
+.platform-step > legend + * { clear: both; }
+.platform-step > legend > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ui-blue) 14%, var(--ui-surface));
+  color: var(--ui-blue);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.platform-field { margin-top: 14px; }
+.platform-field > label, .platform-label-row label { display: block; margin-bottom: 6px; font-size: 13.5px; font-weight: 600; color: var(--ui-ink); }
+.platform-label-row { display: flex; align-items: baseline; justify-content: space-between; }
+.platform-label-row output {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-blue) 12%, var(--ui-surface));
+  color: var(--ui-blue);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.platform-help { margin: 6px 0 0; font-size: 12.5px; color: var(--ui-muted); line-height: 1.45; }
+
+/* Segmented radio group */
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--shell-line, var(--ui-line));
+  border-radius: 12px;
+  background: var(--shell-bg, var(--ui-paper));
+}
+.segmented label { position: relative; margin: 0; cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: inherit; }
+.segmented span { display: block; padding: 6px 14px; border-radius: 9px; font-size: 13.5px; font-weight: 600; color: var(--ui-muted); }
+.segmented input:checked + span { background: var(--ui-surface); color: var(--ui-ink); box-shadow: 0 1px 3px #0000001f; }
+.segmented input:focus-visible + span { outline: 2px solid var(--ui-blue); outline-offset: 1px; }
+.segmented .is-disabled { cursor: not-allowed; opacity: .55; }
+
+/* Facts list */
+.platform-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.platform-facts li, .platform-facts > div {
+  padding: 10px 12px;
+  border: 1px solid var(--shell-line, var(--ui-line));
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+.platform-facts dd { margin: 0; color: var(--ui-ink); }
+.platform-facts dd.platform-help { margin-top: 4px; color: var(--ui-muted); }
+.platform-facts :is(strong, dt) { display: block; margin-bottom: 2px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--ui-ink); }
+
+/* Switch */
+.platform-switch { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; font-weight: 600; color: var(--ui-ink); cursor: pointer; }
+.platform-switch input,
+html[data-theme] .app-main .platform-switch input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  border: 0;
+  box-shadow: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--ui-control-line);
+  transition: background .15s ease;
+  cursor: pointer;
+}
+.platform-switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px #0003;
+  transition: transform .15s ease;
+}
+html[data-theme] .app-main .platform-switch input[type="checkbox"]:checked { background: var(--ui-blue); }
+html[data-theme] .app-main .platform-switch input[type="checkbox"]:checked::before { content: none; }
+.platform-switch input:checked::after { transform: translateX(16px); }
+.platform-switch input:focus-visible { outline: 2px solid var(--ui-blue); outline-offset: 2px; }
+
+.platform-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0 20px;
+  font-size: 12.5px;
+  color: var(--ui-muted);
+}
+.platform-actions .btn { flex: none; padding: 8px 18px; border-radius: 10px; font-weight: 600; }
+@media (max-width: 700px) {
+  .platform-form { padding-inline: 16px; }
+  .platform-actions { flex-direction: column; align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .platform-switch input, .platform-switch input::after { transition: none; }
+}
+
+/* Notes and Tranco strata */
+.platform-note {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--ui-blue);
+  border-radius: 0 10px 10px 0;
+  background: color-mix(in srgb, var(--ui-blue) 7%, var(--ui-surface));
+  font-size: 13px;
+  color: var(--ui-ink);
+}
+.platform-field-title { display: block; margin-bottom: 8px; font-size: 13.5px; font-weight: 600; color: var(--ui-ink); }
+.strata-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.stratum-card { padding: 12px; border: 1px solid var(--shell-line, var(--ui-line)); border-radius: 12px; }
+.stratum-card label { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--ui-muted); }
+.stratum-card label + input + small { display: block; min-height: 2.8em; margin: 6px 0 6px; font-size: 11.5px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+
+/* Two fields side by side (standard + screen size; model + policy). */
+.platform-field-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; margin-bottom: 14px; }
+.platform-field-row .platform-field-wide { grid-column: 1 / -1; }
+.platform-field-row[hidden] { display: none; }
+@media (max-width: 760px) { .platform-field-row { grid-template-columns: 1fr; } }
+.platform-label-row output.is-over { background: color-mix(in srgb, #c0392b 14%, var(--ui-surface)); color: #c0392b; }

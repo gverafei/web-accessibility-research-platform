@@ -63,15 +63,6 @@ class DownloadFeedbackTests(unittest.TestCase):
             self.assertTrue(response.is_streamed)
             response.close()
 
-    def test_hook_is_registered_and_every_evidence_action_is_a_download(self):
-        self.assertIn(signal_download_ready, app.after_request_funcs[None])
-        item = dict(id=1, wave_raw_path='wave.json', semantic_raw_path='llm.json',
-                    response_source_path='response.html', source_snapshot_path='rendered.html')
-        with app.test_request_context():
-            html = render_template('_evaluation_evidence_downloads.html', experiment={'id':1}, item=item)
-        links = BeautifulSoup(html, 'html.parser').select('a')
-        self.assertEqual(len(links), 6)
-        self.assertTrue(all(link.has_attr('download') for link in links))
 
     def test_unrelated_oversize_post_does_not_parse_form_in_feedback_hook(self):
         self.app.config['MAX_CONTENT_LENGTH'] = 1

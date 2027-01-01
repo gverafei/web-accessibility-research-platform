@@ -5,7 +5,6 @@ import io
 import json
 import uuid
 import zipfile
-import argparse
 from rag_corpus import active_collection, write_json
 
 import requests
@@ -31,7 +30,7 @@ def build_case(item, archive, prefix, snapshot_sha256):
     return {"id": point_id, "vector": embed(search_text), "payload": {"source":"W3C ACT Rules","source_index":INDEX_URL,"snapshot_sha256":snapshot_sha256,"license":"https://act-rules.github.io/pages/license/","retrieved_at":datetime.datetime.now(datetime.timezone.utc).isoformat(),"rule_id":item.get("ruleId"),"rule_name":item.get("ruleName"),"rule_page":item.get("rulePage"),"testcase_id":item.get("testcaseId"),"title":item.get("testcaseTitle"),"expected":item.get("expected"),"requirements":requirements,"code":code,"example_url":item.get("url")}}
 
 
-def main(initialize_only=False, progress=None):
+def main(initialize_only=False, progress=None, include_complementary=True):
     progress = progress or (lambda phase, percent: None)
     existing = requests.get(f"{QDRANT_URL}/collections/{active_collection(COLLECTION)}", timeout=10)
     if existing.status_code != 404:
@@ -58,7 +57,7 @@ def main(initialize_only=False, progress=None):
         raise ValueError('The ACT snapshot is empty or missing approved HTML examples.')
     official = len(points)
     from remediation_rag_supplement import points as supplemental_points
-    supplement = supplemental_points()
+    supplement = supplemental_points() if include_complementary else []
     points.extend(supplement)
     target = f'{COLLECTION}_snapshot_{uuid.uuid4().hex}'
     requests.put(f"{QDRANT_URL}/collections/{target}", json={"vectors":{"size":VECTOR_SIZE,"distance":"Cosine"}}, timeout=30).raise_for_status()
@@ -80,10 +79,5 @@ def main(initialize_only=False, progress=None):
     return result
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description='Synchronize attributed RAG-ACT examples locally, without LLM calls.')
-    parser.add_argument('--initialize-only', action='store_true', help='Refuse to replace a nonempty corpus.')
-    from main import app
-    from rag_sync_jobs import enqueue
-    with app.app_context():
-        print(json.dumps(enqueue('initialize' if parser.parse_args().initialize_only else 'update', confirmed=True)))
+if __name__ == '__main__':
+    raise SystemExit('Initialize the corpus from the Knowledge GUI after approving acquisition.')
